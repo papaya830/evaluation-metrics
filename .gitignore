@@ -1,0 +1,35 @@
+# Licensed / derived data: never commit
+data/
+results/
+*.npz
+*.pkl
+*.pt
+*.smplx
+SMPLX*/
+smplx/
+models/
+
+# Local config
+configs/paths.yaml
+.env
+
+# Python
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
+
+# Result dumps and scratch output (never commit): root-level text dumps, named dumps, report outputs
+/*.txt
+cross.txt
+vgmr.txt
+vomni.txt
+*verify*.txt
+report*.txt
+report.csv
+report.json
+
+# Static results viewer (export-site): holds videos and derived data
+site/

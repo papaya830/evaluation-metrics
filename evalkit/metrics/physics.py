@@ -1,0 +1,79 @@
+"""Physics metrics that need a reference clip and a physics-output clip (step 7 adds the rest).
+
+Every function refuses a `reference` clip where physics output is required (SourceError) and, for metrics that
+depend on a free root, a clip whose root is pinned to the reference (PinnedRootError): those numbers are 0 by
+construction and would read as perfect tracking.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from ..schema import ClipData, PinnedRootError, SourceError
+
+FALL_Z_M = 0.25      # PDF 3.4
+FALL_ROT_RAD = 0.8   # PDF 3.4
+LARGE_ANGLE_RAD = 0.5  # PDF 3.5
+
+
+def _pair(ref: ClipData, sim: ClipData, metric: str, needs_free_root: bool) -> None:
+    if ref.source != "reference":
+        raise SourceError(f"{metric}: first clip must be the kinematic reference, got source={ref.source!r}")
+    if sim.source != "physics_output":
+        raise SourceError(f"{metric}: needs physics output, got source={sim.source!r}; never compute it on reference data")
+    if ref.robot != sim.robot or ref.n_frames != sim.n_frames or abs(ref.fps - sim.fps) > 1e-6:
+        raise ValueError(f"{metric}: reference and physics clips differ in robot/frames/fps")
+    if needs_free_root and sim.root_pinned:
+        raise PinnedRootError(f"{metric} is 0 by construction: the root of {sim.method!r} is pinned to the reference "
+                              "(pd_pinned_root), so it does not measure balance or drift")
+
+
+def _yaw(q_wxyz: np.ndarray) -> np.ndarray:
+    w, x, y, z = q_wxyz.T
+    return np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+
+
+def global_tracking_error(ref: ClipData, sim: ClipData, agent: int = 1) -> dict:
+    """PDF 3.3 on the root: mean position error (m) and mean absolute yaw error (rad) in world coordinates."""
+    _pair(ref, sim, "global tracking error", needs_free_root=True)
+    a, b = (ref.qpos_r1, sim.qpos_r1) if agent == 1 else (ref.qpos_r2, sim.qpos_r2)
+    dyaw = np.angle(np.exp(1j * (_yaw(b[:, 3:7]) - _yaw(a[:, 3:7]))))
+    return {"global_position_error_m": float(np.linalg.norm(b[:, :3] - a[:, :3], axis=1).mean()),
+            "global_yaw_error_rad": float(np.abs(dyaw).mean()), "root_pinned": sim.root_pinned}
+
+
+def fall_check(ref: ClipData, sim: ClipData, agent: int, anchor_link: str, ee_links) -> dict:
+    """PDF 3.4: a frame falls if the z error of the anchor or any end effector exceeds 0.25 m, or the anchor
+    (root) rotation error exceeds 0.8 rad. An episode (one clip) fell if any frame did."""
+    _pair(ref, sim, "fall rate", needs_free_root=True)
+    pr, ps = (ref.pos_r1, sim.pos_r1) if agent == 1 else (ref.pos_r2, sim.pos_r2)
+    qr, qs = (ref.qpos_r1, sim.qpos_r1) if agent == 1 else (ref.qpos_r2, sim.qpos_r2)
+    idx = [ref.link_index(n) for n in (anchor_link, *ee_links)]
+    dz = np.abs(ps[:, idx, 2] - pr[:, idx, 2]).max(axis=1)
+    dot = np.clip(np.abs((qr[:, 3:7] * qs[:, 3:7]).sum(axis=1)), 0.0, 1.0)
+    rot = 2 * np.arccos(dot)
+    fell = (dz > FALL_Z_M) | (rot > FALL_ROT_RAD)
+    return {"fell": bool(fell.any()), "first_fall_frame": int(np.argmax(fell)) if fell.any() else None,
+            "n_clips": 1, "note": "per clip this is 0 or 1: a flag, not a rate"}
+
+
+def mutual_fall(f1: dict, f2: dict) -> dict:
+    """PDF 5.2 for one episode: either robot fell."""
+    return {"mutual_fell": bool(f1["fell"] or f2["fell"]), "robot1_fell": f1["fell"], "robot2_fell": f2["fell"]}
+
+
+def mutual_fall_check(ref: ClipData, sim: ClipData, anchor_link: str, ee_links) -> dict:
+    return mutual_fall(fall_check(ref, sim, 1, anchor_link, ee_links), fall_check(ref, sim, 2, anchor_link, ee_links))
+
+
+def large_angle_ratio(sim: ClipData, agent: int = 1, limits_from: str = None) -> dict:
+    """PDF 3.5: fraction of joint-frames with |theta| > 0.5 rad, floating base excluded. Physics output only.
+
+    This uses a fixed 0.5 rad threshold, NOT any MJCF's joint limits; `limits_from` is recorded only so the
+    output says which limits (if any) were in play."""
+    if sim.source != "physics_output":
+        raise SourceError(f"large angle ratio needs physics output, got source={sim.source!r}: in kinematic replay poses "
+                          "are set directly, so a large angle has no physical consequence")
+    th = sim.joint_angles(agent)
+    return {"large_angle_ratio": float((np.abs(th) > LARGE_ANGLE_RAD).mean()), "threshold_rad": LARGE_ANGLE_RAD,
+            "n_joints": int(th.shape[1]), "n_frames": int(th.shape[0]),
+            "mjcf_limits_used": limits_from or "none (fixed 0.5 rad threshold from the PDF)"}
