@@ -128,19 +128,17 @@ def draw_clip(rows, clip, metrics, out_dir, title_note=""):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# --layout panels: one panel per metric, fixed variant slots, scenario header, physics group. Every plotted number is read
-# from the long CSV, report.json or physics_stats.json; the structure below (slot order, colours) holds no results.
-SLOTS = [("gmr", False), ("omni", False), ("gmr", True), ("omni", True)]     # (method, is_pd): gmr kin, omni kin, gmr PD, omni PD
+# --layout panels: one panel per metric, fixed method slots, scenario header, physics group. Every plotted number is read
+# from the long CSV, report.json or physics_stats.json; the structure below (order, colours, thresholds) holds no results.
 METHOD_COLOUR = {"gmr": PALETTE[0], "omni": PALETTE[1]}
+UNSTABLE_FORCE_N = 100000.0       # a PD run above this peak force, or UNSTABLE_DEPTH_CM, is drawn hatched and marked "unstable, excluded"
+UNSTABLE_DEPTH_CM = 10.0
 PHYSICS_PANELS = [  # (key, label, unit, better)
     ("max_depth_cm", "max_depth_cm", "cm", "lower"),
-    ("median_force_n_excl_frame0", "median force_n, frame 0 excluded", "N", "lower"),
+    ("contact_frame_fraction", "contact-frame fraction", "fraction", "lower"),
+    ("mean_force_n_contact_excl_frame0", "mean force over contact frames, frame 0 excluded", "N", "lower"),
     ("track_rms_rad_mean", "track_rms_rad_mean", "rad", "lower"),
 ]
-
-
-def slot_label(slot):
-    return f"{slot[0]}\n{'PD' if slot[1] else 'kin'}"
 
 
 def scenario_header(reports_dir, clip, method):
@@ -148,7 +146,7 @@ def scenario_header(reports_dir, clip, method):
     recs = json.loads((Path(reports_dir) / clip / "report.json").read_text())
     rec = next((r for r in recs if r["variant"] == method and r.get("keypoint_profile") == "anatomical"), None)
     if rec is None:
-        return [f"scenario: no report.json record for {clip}/{method}"], {}
+        return [f"scenario: no report.json record for {clip}/{method}"]
     sc, meta = rec["result"]["scenario"], rec["result"]["meta"]
     fps, T = meta["fps"], meta["n_frames"]
     wins = sc["windows"]
@@ -156,7 +154,7 @@ def scenario_header(reports_dir, clip, method):
         wtxt = "; ".join(f"frames {a}-{b - 1} = {a / fps:.2f}-{(b - 1) / fps:.2f} s" for a, b in wins)
         if wins == [[0, T]]:
             wtxt += " (the whole clip)"
-        if wins[-1][1] == T and wins != [[0, T]]:
+        elif wins[-1][1] == T:
             wtxt += " (last window runs to the end of the clip)"
     else:
         wtxt = "none (no contact pairs)" if not sc["contact_pairs"] else "none found"
@@ -164,49 +162,73 @@ def scenario_header(reports_dir, clip, method):
             if sc["contact_pairs"] else "none (no contact pairs)")
     succ = sc["success"]
     stxt = "none" if succ["type"] == "none" else ", ".join(f"{k} {v}" for k, v in succ.items())
-    lines = [f"scenario: {sc['scenario']}{'' if sc['tuned'] else ' (UNTUNED stub)'}   fps {fps}, {T} frames ({method} record)",
-             f"human window: {wtxt}",
-             f"trigger: {trig}     success rule: {stxt}"]
-    return lines, {"scenario": sc["scenario"], "windows": wins, "fps": fps, "n_frames": T}
+    return [f"scenario: {sc['scenario']}{'' if sc['tuned'] else ' (UNTUNED stub)'}   fps {fps}, {T} frames ({method} record)",
+            f"human window: {wtxt}",
+            f"trigger: {trig}     success rule: {stxt}"]
 
 
 def read_physics(pd_root, clip, method):
-    """{key: value} from <pd_root>/<clip>/g1/<method>/pd_on/physics_stats.json, or None if the file is absent."""
+    """(values, path) from <pd_root>/<clip>/g1/<method>/pd_on/physics_stats.json; values is None if the file is absent.
+    values holds the plotted keys plus 'gain_set', 'max_force_n' and 'unstable' (why, or '')."""
     f = Path(pd_root) / clip / "g1" / method / "pd_on" / "physics_stats.json"
     if not f.exists():
         return None, str(f)
     d = json.loads(f.read_text())
-    force = d["per_frame"]["force_n"]
+    pf = d["per_frame"]
+    force, nc = pf["force_n"], pf["n_contacts"]
+    rest = [x for x, n in zip(force[1:], nc[1:]) if n > 0]
+    why = []
+    if d["max_contact_force_n"] > UNSTABLE_FORCE_N:
+        why.append(f"max force {d['max_contact_force_n']:.0f} N > {UNSTABLE_FORCE_N:.0f}")
+    if d["max_depth_cm"] > UNSTABLE_DEPTH_CM:
+        why.append(f"max depth {d['max_depth_cm']:.1f} cm > {UNSTABLE_DEPTH_CM:.0f}")
     return {"max_depth_cm": d["max_depth_cm"],
-            "median_force_n_excl_frame0": statistics.median(force[1:]),
-            "track_rms_rad_mean": d["track_rms_rad_mean"]}, str(f)
+            "contact_frame_fraction": d["frames_with_robot_contact"] / d["frames"],
+            "mean_force_n_contact_excl_frame0": statistics.fmean(rest) if rest else float("nan"),
+            "track_rms_rad_mean": d["track_rms_rad_mean"],
+            "gain_set": d.get("gain_set"), "max_force_n": d["max_contact_force_n"], "unstable": "; ".join(why)}, str(f)
+
+
+def pd_footer(clip, methods, phys, flags):
+    """One line per PD run: gain set (from physics_stats.json), smoothing and stride (from the flags file), root pinned."""
+    lines = []
+    for m in methods:
+        d = phys[m]
+        if d is None:
+            lines.append(f"{clip} {m} PD: not run")
+            continue
+        fl = (flags or {}).get(f"{clip}/{m}")
+        sm = f"smoothing {fl['smooth']} frames, stride {fl['stride']} ({fl.get('source', '')})" if fl else "smoothing/stride: not recorded"
+        gain = d["gain_set"] if d["gain_set"] else "base gains, untuned"
+        lines.append(f"{clip} {m} PD: gain set {gain}; {sm}; root pinned" + (f"; UNSTABLE, EXCLUDED ({d['unstable']})" if d["unstable"] else ""))
+    return lines
 
 
 def _empty_slot(ax, i):
     ax.text(i, 0.5, "not run", transform=ax.get_xaxis_transform(), rotation=90, ha="center", va="center", fontsize=8, color="#777")
 
 
-def _style_axes(ax, title):
+def _style_axes(ax, title, labels):
     ax.set_title(title, fontsize=9)
-    ax.set_xticks(range(len(SLOTS)))
-    ax.set_xticklabels([slot_label(s) for s in SLOTS], fontsize=7)
-    ax.set_xlim(-0.6, len(SLOTS) - 0.4)
+    ax.set_xticks(range(len(labels)))
+    ax.set_xticklabels(labels, fontsize=7)
+    ax.set_xlim(-0.6, len(labels) - 0.4)
     ax.spines[["top", "right"]].set_visible(False)
 
 
-def draw_panels(rows, clip, metrics, out_dir, reports_dir, pd_root, methods):
+def draw_panels(rows, clip, metrics, out_dir, reports_dir, pd_root, methods, pd_flags=None):
     sub = [r for r in rows if r["clip"] == clip and (not metrics or r["metric"] in metrics)]
     metric_list = list(OrderedDict.fromkeys(r["metric"] for r in sub))
     if not metric_list:
         print(f"no rows for clip {clip}")
         return None
-    slots = [s for s in SLOTS if s[0] in methods]
-    header, hmeta = scenario_header(reports_dir, clip, methods[0])
+    header = scenario_header(reports_dir, clip, methods[0])
     out_rows = []                                              # every plotted / not-run number goes to the CSV beside the PNG
+    kin_labels = [f"{m}\nkin" for m in methods]
     n, cols = len(metric_list), 3
     nrows = -(-n // cols)
-    fig = plt.figure(figsize=(4.6 * cols, 0.95 + 3.1 * nrows + 3.4))
-    head, top, bottom = fig.subfigures(3, 1, height_ratios=[0.95, 3.1 * nrows, 3.4], hspace=0.0)
+    fig = plt.figure(figsize=(4.6 * cols, 0.95 + 3.1 * nrows + 3.9 + 0.9))
+    head, top, bottom, foot = fig.subfigures(4, 1, height_ratios=[0.95, 3.1 * nrows, 3.9, 0.9], hspace=0.0)
     head.text(0.01, 0.92, f"Clip {clip}", fontsize=13, ha="left", va="top")
     for i, line in enumerate(header):
         head.text(0.01, 0.62 - 0.22 * i, line, fontsize=8, ha="left", va="top", family="monospace")
@@ -218,10 +240,9 @@ def draw_panels(rows, clip, metrics, out_dir, reports_dir, pd_root, methods):
         unit = next((r.get("unit") for r in mrows if r.get("unit")), "")
         better = next((r.get("better") for r in mrows if r.get("better")), "")
         note = {"lower": "lower is better", "higher": "higher is better"}.get(better, "no direction")
-        title = f"{met} ({unit})\n{note}" if unit else f"{met}\n{note}"
-        lookup = {(r["variant"], is_pd(r["stage"])): r for r in mrows}
-        present = [lookup[s] for s in slots if s in lookup]
-        _style_axes(ax, title)
+        lookup = {r["variant"]: r for r in mrows if not is_pd(r["stage"])}
+        _style_axes(ax, f"{met} ({unit})\n{note}" if unit else f"{met}\n{note}", kin_labels)
+        present = [lookup[m] for m in methods if m in lookup]
         if present and all(r["degenerate"] for r in present):
             ax.set_facecolor("#e4e4e4")
             ax.patch.set_hatch("//")
@@ -229,59 +250,71 @@ def draw_panels(rows, clip, metrics, out_dir, reports_dir, pd_root, methods):
             ax.set_yticks([])
             ax.text(0.5, 0.5, "degenerate on this clip", transform=ax.transAxes, ha="center", va="center", fontsize=9,
                     bbox=dict(facecolor="white", edgecolor="none", alpha=0.85))
-            for s in slots:
-                r = lookup.get(s)
-                out_rows.append(_csv_row("kinematic_panels", clip, met, s, r, unit, better, "degenerate" if r else "not run"))
+            for m in methods:
+                r = lookup.get(m)
+                out_rows.append(_csv_row("kinematic_panels", clip, met, m, r, unit, better, "degenerate" if r else "not run"))
             continue
         vals = []
-        for i, s in enumerate(SLOTS):
-            r = lookup.get(s)
-            if s not in slots or r is None:
-                if s in slots:
-                    _empty_slot(ax, i)
-                    out_rows.append(_csv_row("kinematic_panels", clip, met, s, None, unit, better, "not run"))
-                continue
-            if r["degenerate"]:
+        for i, m in enumerate(methods):
+            r = lookup.get(m)
+            if r is None:
+                _empty_slot(ax, i)
+                out_rows.append(_csv_row("kinematic_panels", clip, met, m, None, unit, better, "not run"))
+            elif r["degenerate"]:
                 ax.text(i, 0.5, "degenerate", transform=ax.get_xaxis_transform(), rotation=90, ha="center", va="center", fontsize=8, color="#555")
-                out_rows.append(_csv_row("kinematic_panels", clip, met, s, r, unit, better, "degenerate"))
-                continue
-            ax.bar(i, r["value"], color=METHOD_COLOUR[s[0]], hatch="//" if s[1] else "", edgecolor="white", linewidth=0.8)
-            ax.annotate(f"{r['value']:.3g}", (i, r["value"]), ha="center", va="bottom", fontsize=8, xytext=(0, 2), textcoords="offset points")
-            vals.append(r["value"])
-            out_rows.append(_csv_row("kinematic_panels", clip, met, s, r, unit, better, "plotted"))
+                out_rows.append(_csv_row("kinematic_panels", clip, met, m, r, unit, better, "degenerate"))
+            else:
+                ax.bar(i, r["value"], color=METHOD_COLOUR[m], edgecolor="white", linewidth=0.8)
+                ax.annotate(f"{r['value']:.3g}", (i, r["value"]), ha="center", va="bottom", fontsize=8, xytext=(0, 2), textcoords="offset points")
+                vals.append(r["value"])
+                out_rows.append(_csv_row("kinematic_panels", clip, met, m, r, unit, better, "plotted"))
         if vals:
             ax.set_ylim(min(0, min(vals)) * 1.15, max(max(vals), 0) * 1.2 + 1e-9)
-    # physics group (PD variants only, root pinned)
+    # physics group (PD runs only, root pinned)
     bottom.text(0.01, 0.97, "Physics mode (root pinned)", fontsize=11, ha="left", va="top")
     phys, srcs = {}, {}
     for m in methods:
         phys[m], srcs[m] = read_physics(pd_root, clip, m)
-    paxes = bottom.subplots(1, len(PHYSICS_PANELS), gridspec_kw={"top": 0.70, "bottom": 0.20, "wspace": 0.3, "left": 0.05, "right": 0.98})
+    pd_labels = [f"{m}\nPD" for m in methods]
+    paxes = bottom.subplots(1, len(PHYSICS_PANELS), gridspec_kw={"top": 0.68, "bottom": 0.18, "wspace": 0.35, "left": 0.05, "right": 0.98})
     for ax, (key, label, unit, better) in zip(paxes, PHYSICS_PANELS):
-        _style_axes(ax, f"{label} ({unit})\n{better} is better")
+        _style_axes(ax, f"{label} ({unit})\n{better} is better", pd_labels)
+        ax.title.set_fontsize(8)
         vals = []
-        for i, s in enumerate(SLOTS):
-            if s not in slots:
-                continue
-            if not s[1]:
-                continue
-            d = phys[s[0]]
+        for i, m in enumerate(methods):
+            d = phys[m]
+            rec = {"panel_group": "physics_pinned_root", "clip": clip, "metric": key, "variant": m, "stage": "pd_pinned_root",
+                   "unit": unit, "better": better, "degenerate": "", "source": srcs[m]}
             if d is None:
                 _empty_slot(ax, i)
-                out_rows.append({"panel_group": "physics_pinned_root", "clip": clip, "metric": key, "variant": s[0], "stage": "pd_pinned_root",
-                                 "value": "", "unit": unit, "better": better, "degenerate": "", "status": "not run", "source": srcs[s[0]]})
+                out_rows.append({**rec, "value": "", "status": "not run"})
                 continue
-            ax.bar(i, d[key], color=METHOD_COLOUR[s[0]], hatch="//", edgecolor="white", linewidth=0.8)
-            ax.annotate(f"{d[key]:.3g}", (i, d[key]), ha="center", va="bottom", fontsize=8, xytext=(0, 2), textcoords="offset points")
-            vals.append(d[key])
-            out_rows.append({"panel_group": "physics_pinned_root", "clip": clip, "metric": key, "variant": s[0], "stage": "pd_pinned_root",
-                             "value": repr(float(d[key])), "unit": unit, "better": better, "degenerate": 0, "status": "plotted", "source": srcs[s[0]]})
-        if vals:
+            v = d[key]
+            if v != v:                                         # NaN: no contact frames to average over
+                ax.text(i, 0.5, "no contact frames", transform=ax.get_xaxis_transform(), rotation=90, ha="center", va="center", fontsize=7, color="#777")
+                out_rows.append({**rec, "value": "", "status": "no contact frames"})
+                continue
+            if d["unstable"]:
+                ax.bar(i, v, facecolor="none", edgecolor=METHOD_COLOUR[m], hatch="xxx", linewidth=1.0)
+                ax.text(i, 0.97, "unstable,\nexcluded", transform=ax.get_xaxis_transform(), ha="center", va="top", fontsize=7, color="#333",
+                        bbox=dict(facecolor="white", edgecolor="none", alpha=0.85))
+                out_rows.append({**rec, "value": repr(float(v)), "status": f"unstable, excluded ({d['unstable']})"})
+                continue
+            ax.bar(i, v, color=METHOD_COLOUR[m], hatch="//", edgecolor="white", linewidth=0.8)
+            ax.annotate(f"{v:.3g}", (i, v), ha="center", va="bottom", fontsize=8, xytext=(0, 2), textcoords="offset points")
+            vals.append(v)
+            out_rows.append({**rec, "value": repr(float(v)), "status": "plotted"})
+        if vals:                                               # excluded (unstable) bars do not set the axis range
             ax.set_ylim(0, max(vals) * 1.2 if max(vals) > 0 else 1)
-    bottom.text(0.01, 0.03, "PD runs pin the root of both robots to the reference: fall rate and global tracking error are 0 by construction "
-                "(not plotted). Median force excludes frame 0 (possible pin-snap artifact).", fontsize=7, color="#555")
+    foot_lines = pd_footer(clip, methods, phys, pd_flags) + [
+        f"Unstable = max force > {UNSTABLE_FORCE_N:.0f} N or max depth > {UNSTABLE_DEPTH_CM:.0f} cm (hatched, left out of the axis range). "
+        "Contact-frame fraction = frames with robot-robot contact / frames. Frame 0 excluded from the force mean (possible pin-snap artifact).",
+        "Root pinned: fall rate and global tracking error are 0 by construction and are not plotted."]
+    for i, line in enumerate(foot_lines):
+        foot.text(0.01, 0.97 - 0.16 * i, line, fontsize=6.5, ha="left", va="top", color="#444", family="monospace")
     handles = [Patch(facecolor=METHOD_COLOUR[m], label=m) for m in methods]
-    handles += [Patch(facecolor="#bbb", label="kinematic"), Patch(facecolor="#bbb", hatch="//", edgecolor="white", label="PD (root pinned)")]
+    handles += [Patch(facecolor="#bbb", hatch="//", edgecolor="white", label="PD (root pinned)"),
+                Patch(facecolor="none", hatch="xxx", edgecolor="#555", label="unstable, excluded")]
     fig.legend(handles=handles, loc="upper right", fontsize=8, frameon=False)
     out = Path(out_dir) / f"panels_clip_{clip}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -295,8 +328,8 @@ def draw_panels(rows, clip, metrics, out_dir, reports_dir, pd_root, methods):
     return out
 
 
-def _csv_row(group, clip, met, slot, r, unit, better, status):
-    return {"panel_group": group, "clip": clip, "metric": met, "variant": slot[0], "stage": "pd_pinned_root" if slot[1] else "kinematic",
+def _csv_row(group, clip, met, method, r, unit, better, status):
+    return {"panel_group": group, "clip": clip, "metric": met, "variant": method, "stage": "kinematic",
             "value": "" if r is None or r["value"] != r["value"] else repr(float(r["value"])), "unit": unit, "better": better,
             "degenerate": "" if r is None else int(r["degenerate"]), "status": status, "source": (r or {}).get("source", "")}
 
@@ -331,6 +364,8 @@ def main():
                     help="bars = the original grouped layout (default); panels = one panel per metric + physics group")
     ap.add_argument("--reports-dir", default="results", help="panels: results/<clip>/report.json supplies the scenario header")
     ap.add_argument("--pd-root", default=None, help="panels: runs root holding <clip>/g1/<method>/pd_on/physics_stats.json")
+    ap.add_argument("--pd-flags", default=None, help='panels: JSON {"<clip>/<method>": {"smooth": N, "stride": K, "source": "..."}} for the footer '
+                    "(physics_stats.json does not store them)")
     a = ap.parse_args()
     rows = demo_rows() if a.demo else (load(a.csv) if a.csv else sys.exit("give a CSV or --demo"))
     if a.variants != "all":
@@ -348,8 +383,9 @@ def main():
         if not a.pd_root:
             sys.exit("--layout panels needs --pd-root")
         methods = [v for v in (a.variants.split(",") if a.variants != "all" else ["gmr", "omni"]) if v in METHOD_COLOUR]
+        flags = json.loads(Path(a.pd_flags).read_text()) if a.pd_flags else None
         for c in clips:
-            out = draw_panels(rows, c, metrics, a.out, a.reports_dir, a.pd_root, methods)
+            out = draw_panels(rows, c, metrics, a.out, a.reports_dir, a.pd_root, methods, flags)
             if out:
                 print("wrote", out, "and", out.with_suffix(".csv"))
         return
