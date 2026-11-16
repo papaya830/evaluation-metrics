@@ -33,3 +33,6 @@ report.json
 
 # Static results viewer (export-site): holds videos and derived data
 site/
+
+# Derived chart output (from InterHuman-derived metrics)
+charts/

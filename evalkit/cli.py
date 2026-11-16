@@ -285,6 +285,18 @@ def _cmd_export_long(a) -> int:
     return 0
 
 
+def _cmd_export_summary(a) -> int:
+    from .export_summary import export_summary
+    print(f"wrote {export_summary(a.reports_dir, a.out, a.clips.split(','), a.methods.split(','), a.clips_config, a.metrics)}")
+    return 0
+
+
+def _cmd_check_scenarios(a) -> int:
+    from .scenario_check import check_scenarios
+    check_scenarios(a.clips.split(","), a.npz_dir, a.method, a.clips_config)
+    return 0
+
+
 def _cmd_export_site(a) -> int:
     from .site import export_site
     print(f"wrote {export_site(a.reports, a.out, a.videos, a.videos_config, a.npz_dir, a.robot_config, a.metrics, a.index)}")
@@ -397,6 +409,17 @@ def main(argv=None) -> int:
     el.add_argument("--report", required=True, help="results/<clip>/report.json"), el.add_argument("--out", required=True)
     el.set_defaults(fn=_cmd_export_long)
     el.add_argument("--metrics", help="presets and/or registry keys, comma separated (default: quick)")
+    esu = sub.add_parser("export-summary", help="one filtered CSV (clip x method x metric) from results/<clip>/report.json files")
+    esu.add_argument("--reports-dir", default="results"), esu.add_argument("--out", default="results/summary_gmr_vs_omni.csv")
+    esu.add_argument("--clips", default="1137,377,2367,1000"), esu.add_argument("--methods", default="gmr,omni")
+    esu.add_argument("--clips-config", default="configs/clips.yaml")
+    esu.add_argument("--metrics", default="full", help="presets and/or registry keys, comma separated (default: full)")
+    esu.set_defaults(fn=_cmd_export_summary)
+    cs = sub.add_parser("check-scenarios", help="run each clip's scenario trigger and success detector on the HUMAN reference only")
+    cs.add_argument("--clips", default="1137,377,2367,1000"), cs.add_argument("--npz-dir", default="data/common")
+    cs.add_argument("--method", default="omni", help="which converted npz supplies the human arrays (default: omni)")
+    cs.add_argument("--clips-config", default=None)
+    cs.set_defaults(fn=_cmd_check_scenarios)
     es = sub.add_parser("export-site", help="manifest.json, videos and index.html for a static results viewer")
     es.add_argument("--reports", nargs="+", required=True, help="results/<clip> directories (each with report.json)")
     es.add_argument("--videos", help="directory the paths in configs/videos.yaml are relative to")
