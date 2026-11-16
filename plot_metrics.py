@@ -13,6 +13,7 @@ variant: the retargeting method (gmr, omni, ...). Colour = variant, hatch = PD s
 Usage:
   python plot_metrics.py results.csv --out charts/            # one figure per clip
   python plot_metrics.py results.csv --clip 1137 --metrics hand_gap_cm,pen_max_cm
+  python plot_metrics.py results.csv --variants gmr,omni              # keep only these variants
   python plot_metrics.py --demo --out demo_charts/            # synthetic DEMO data only
 """
 import argparse
@@ -145,9 +146,18 @@ def main():
     ap.add_argument("--out", default="charts")
     ap.add_argument("--clip")
     ap.add_argument("--metrics", default="")
+    ap.add_argument("--variants", default="all", help="comma list of variants to keep (default: all)")
     ap.add_argument("--demo", action="store_true")
     a = ap.parse_args()
     rows = demo_rows() if a.demo else (load(a.csv) if a.csv else sys.exit("give a CSV or --demo"))
+    if a.variants != "all":
+        keep = [v for v in a.variants.split(",") if v]
+        absent = sorted(set(keep) - {r["variant"] for r in rows})
+        if absent:
+            print(f"WARNING: variants not in the data: {absent}")
+        rows = [r for r in rows if r["variant"] in keep]
+        if not rows:
+            sys.exit("no rows left after --variants")
     warn_pd_equals_kinematic(rows)
     metrics = [m for m in a.metrics.split(",") if m]
     clips = [a.clip] if a.clip else list(OrderedDict.fromkeys(r["clip"] for r in rows))
