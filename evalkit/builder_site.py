@@ -12,7 +12,7 @@ from .scenarios.builder import SPEC_PATH
 from .scenarios.scenario import load_clip_defaults
 
 WEB_DIR = Path(__file__).with_name("web")
-WEB_FILES = ("builder.html", "builder_core.js")
+WEB_FILES = ("builder.html", "builder_core.js", "overview.html")
 
 
 def preset_results(npz_dir="data/common", clips_config=None, method="omni", echo=print) -> dict:

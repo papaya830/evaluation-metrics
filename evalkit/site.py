@@ -115,7 +115,7 @@ def _num(v):
 
 
 def export_site(report_dirs, out, videos_dir=None, videos_config="configs/videos.yaml", npz_dir="data/common", robot_config=None,
-                metrics="full", index=None, echo=print) -> Path:
+                metrics="full", index=None, echo=print, runs_root=None, charts_dir=None, composites_dir=None) -> Path:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     reg = load_registry()
@@ -189,5 +189,8 @@ def export_site(report_dirs, out, videos_dir=None, videos_config="configs/videos
     else:
         echo("no --index given: index.html not copied")
     from .builder_site import write_builder_files
+    from .overview_site import build_overview
+    build_overview(manifest, out, runs_root, npz_dir, None, charts_dir, composites_dir, echo)
+    echo("overview page: overview.html, overview_data.js")
     echo(f"scenario builder page: {', '.join(write_builder_files(out, npz_dir, echo=echo))} (open builder.html)")
     return out / "manifest.json"

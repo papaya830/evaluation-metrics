@@ -319,7 +319,7 @@ def _cmd_new_scenario(a) -> int:
 
 def _cmd_export_site(a) -> int:
     from .site import export_site
-    print(f"wrote {export_site(a.reports, a.out, a.videos, a.videos_config, a.npz_dir, a.robot_config, a.metrics, a.index)}")
+    print(f"wrote {export_site(a.reports, a.out, a.videos, a.videos_config, a.npz_dir, a.robot_config, a.metrics, a.index, runs_root=a.runs_root, charts_dir=a.charts, composites_dir=a.composites)}")
     return 0
 
 
@@ -455,6 +455,9 @@ def main(argv=None) -> int:
     es.add_argument("--npz-dir", default="data/common", help="converted clips written by `report` (read, never copied)")
     es.add_argument("--robot-config"), es.add_argument("--index", help="your index.html (copied into the site)")
     es.add_argument("--metrics", default="full", help="presets and/or keys whose values go into the manifest (default: full)")
+    es.add_argument("--runs-root", help="runs_fixed folder: only file EXISTENCE per clip/method is listed on the overview page")
+    es.add_argument("--charts", help="folder with grouped_clip_<clip>.csv/.png/.svg from plot_metrics.py (copied for the drill-down)")
+    es.add_argument("--composites", help="folder with composite .mp4 + .panels.json from make_composites2.py")
     es.set_defaults(fn=_cmd_export_site)
     lm = sub.add_parser("list-metrics", help="key, stage, unit, scope, origin, sources, needs, verified status of every metric")
     lm.add_argument("--metrics", help="only these presets/keys (default: all)")

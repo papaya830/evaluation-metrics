@@ -37,6 +37,13 @@ from matplotlib.patches import Patch
 PALETTE = ["#E07B54", "#5B8DB8", "#4c9f6b", "#8a6bb0", "#b5a13a", "#6f6f6f"]
 
 
+METHOD_DISPLAY = {"gmr": "GMR", "omni": "OmniRetarget"}   # same names as the web pages; CSV keys stay gmr / omni
+
+
+def disp(m):
+    return METHOD_DISPLAY.get(m, m)
+
+
 def is_pd(stage):
     return str(stage).lower().startswith("pd")
 
@@ -241,7 +248,7 @@ def draw_panels(rows, clip, metrics, out_dir, reports_dir, pd_root, methods, pd_
         return None
     header = scenario_header(reports_dir, clip, methods[0])
     out_rows = []                                              # every plotted / not-run number goes to the CSV beside the PNG
-    kin_labels = [f"{m}\nkin" for m in methods]
+    kin_labels = [f"{disp(m)}\nkin" for m in methods]
     n, cols = len(metric_list), 3
     nrows = -(-n // cols)
     fig = plt.figure(figsize=(4.6 * cols, 0.95 + 3.1 * nrows + 3.9 + 0.9))
@@ -292,7 +299,7 @@ def draw_panels(rows, clip, metrics, out_dir, reports_dir, pd_root, methods, pd_
     phys, srcs = {}, {}
     for m in methods:
         phys[m], srcs[m] = read_physics(pd_root, clip, m)
-    pd_labels = [f"{m}\nPD" for m in methods]
+    pd_labels = [f"{disp(m)}\nPD" for m in methods]
     paxes = bottom.subplots(1, len(PHYSICS_PANELS), gridspec_kw={"top": 0.68, "bottom": 0.18, "wspace": 0.35, "left": 0.05, "right": 0.98})
     for ax, (key, label, unit, better) in zip(paxes, PHYSICS_PANELS):
         _style_axes(ax, f"{label} ({unit})\n{better} is better", pd_labels)
@@ -329,7 +336,7 @@ def draw_panels(rows, clip, metrics, out_dir, reports_dir, pd_root, methods, pd_
         "Root pinned: fall rate and global tracking error are 0 by construction and are not plotted."]
     for i, line in enumerate(foot_lines):
         foot.text(0.01, 0.97 - 0.16 * i, line, fontsize=6.5, ha="left", va="top", color="#444", family="monospace")
-    handles = [Patch(facecolor=METHOD_COLOUR[m], label=m) for m in methods]
+    handles = [Patch(facecolor=METHOD_COLOUR[m], label=disp(m)) for m in methods]
     handles += [Patch(facecolor="#bbb", hatch="//", edgecolor="white", label="PD (root pinned)"),
                 Patch(facecolor="none", hatch="xxx", edgecolor="#555", label="unstable, excluded")]
     fig.legend(handles=handles, loc="upper right", fontsize=8, frameon=False)
@@ -409,7 +416,7 @@ def draw_grouped(rows, clip, out_dir, reports_dir, pd_root, methods, pd_dirs, ki
         better = next((r.get("better") for r in mrows.values() if r.get("better")), "")
         note = {"lower": "lower is better", "higher": "higher is better"}.get(better, "no direction")
         ax.set_xticks(range(len(methods)))
-        ax.set_xticklabels(methods, fontsize=8)
+        ax.set_xticklabels([disp(m) for m in methods], fontsize=8)
         ax.set_xlim(-0.6, len(methods) - 0.4)
         ax.set_xlabel(f"{label}" + (f" ({unit})" if unit else "") + f"\n{note}", fontsize=8)
         ax.spines[["top", "right"]].set_visible(False)
@@ -445,7 +452,7 @@ def draw_grouped(rows, clip, out_dir, reports_dir, pd_root, methods, pd_dirs, ki
         bottom.text(0.01, 0.97, "Physics mode (PD, root pinned)", fontsize=11, fontweight="bold", ha="left", va="top")
         phys = {s: read_physics(pd_root, clip, s[0], s[1]) for s in slots}
         pax = bottom.subplots(1, len(PHYSICS_PANELS), squeeze=False, gridspec_kw={"top": 0.80, "bottom": 0.30, "wspace": 0.45, "left": 0.05, "right": 0.99})[0]
-        labels = [f"{m}\n{prov[(m, d)]['xml'] if prov.get((m, d)) else d}" for (m, d) in slots]
+        labels = [f"{disp(m)}\n{prov[(m, d)]['xml'] if prov.get((m, d)) else d}" for (m, d) in slots]
         for ax, (key, label, unit, better) in zip(pax, PHYSICS_PANELS):
             ax.set_xticks(range(len(slots)))
             ax.set_xticklabels(labels, fontsize=6.5)
@@ -493,7 +500,7 @@ def draw_grouped(rows, clip, out_dir, reports_dir, pd_root, methods, pd_dirs, ki
                      "frames with robot-robot contact / frames. Frame 0 excluded from the force mean.")
         for i, line in enumerate(lines):
             foot.text(0.01, 0.95 - 0.13 * i, line, fontsize=6.3, ha="left", va="top", color="#444", family="monospace")
-    fig.legend(handles=[Patch(facecolor=GROUP_COLOUR[m], label=m) for m in methods] + ([] if kinematic_only else [Patch(facecolor="#bbb", hatch="//", edgecolor="white", label="PD (root pinned)")]),
+    fig.legend(handles=[Patch(facecolor=GROUP_COLOUR[m], label=disp(m)) for m in methods] + ([] if kinematic_only else [Patch(facecolor="#bbb", hatch="//", edgecolor="white", label="PD (root pinned)")]),
                loc="upper right", fontsize=8, frameon=False)
     out = Path(out_dir) / f"grouped_clip_{clip}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
