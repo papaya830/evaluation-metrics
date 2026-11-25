@@ -21,6 +21,7 @@ include = ["evalkit*"]
 
 [tool.setuptools.package-data]
 "evalkit.scenarios" = ["*.yaml", "*.json"]
+"evalkit.web" = ["*.html", "*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

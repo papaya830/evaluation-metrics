@@ -188,4 +188,6 @@ def export_site(report_dirs, out, videos_dir=None, videos_config="configs/videos
             echo(f"index.html not found at {src}; not copied (pass --index PATH)")
     else:
         echo("no --index given: index.html not copied")
+    from .builder_site import write_builder_files
+    echo(f"scenario builder page: {', '.join(write_builder_files(out, npz_dir, echo=echo))} (open builder.html)")
     return out / "manifest.json"
