@@ -314,6 +314,24 @@ The humanoid (G1 only) is not written. Run id = `method/stage`, stage = `kinemat
 - **Licence:** InterHuman is CC BY-NC-SA (REPORTED by you). Videos and per-frame arrays derived from it are derived data: do NOT host
   the site publicly until Payam confirms this is allowed. `http.server` is local only.
 
+## Scenario builder, overview page, live view (overnight additions)
+All local only. Nothing here changes an existing metric; new keys are secondary.
+- **Success type `distance_duration`** (`scenarios/windows.py`, `scenario.py`, `runner.py`): the scenario's contact pairs must be within `dist_m`
+  for `min_frames` CONSECUTIVE in-window frames; `pairs: any|all` (per agent), `agents: any|all`. Result key `in_window.success.distance_duration`.
+  `agents: all` needs every contact pair `symmetric: true`. Not yet run on a real robot clip, only synthetic ones.
+- `evalkit new-scenario --from choices.json --out my.yaml`: validates, writes the YAML, prints the check command. Choices fields are the ones
+  the builder page shows (`name, interaction, contact_pair, trigger_cm, trigger_min_frames, success{cm,min_frames,pairs,agents}, forbidden_pairs`).
+- `evalkit check-scenarios --clips 377,1137 --scenario my.yaml`: try any scenario on the HUMAN clips (needs `data/common`).
+- ONE definition: `evalkit/scenarios/builder_spec.json` (YAML template, sentence templates, options, limits), read by Python (`builder.py`) and
+  the page (`evalkit/web/builder_core.js`); `tests/test_builder_js.py` requires identical output under node.
+- `evalkit export-site ... --runs-root <runs_fixed> --charts charts --composites <dir with .mp4 + .panels.json>` now also writes `builder.html`,
+  `overview.html` (+ `overview_data.js`, `builder_spec.js`, `builder_presets.js`). `overview.html#det=377` opens a clip's drill-down.
+- `python -m evalkit serve --site site/ [--port 8765]`: 127.0.0.1 only; `/api/validate` runs the human check for edited builder values.
+- `make_composites2.py` (run in evalkit env; `OUT=<dir>`) writes a `.panels.json` next to each composite; page captions are derived from it.
+- `docs/live_view_contract.md`: what the web view would send to the 3D viewer. Not connected.
+- PD results are root-pinned: fall rate, mutual fall rate and global tracking error are not applicable (never 0). PD per-frame series are not exported.
+- Not committed (live outside the repo): `~/evalmet/scripts/pd_table.py` (reads runs_fixed pd_*/physics_stats.json), `~/evalmet/demo_page/*`.
+
 ## Report (step 6)
 ```
 evalkit report --clip 1137 --methods gmr,omni,omni_partner,omni_sticking-off \
