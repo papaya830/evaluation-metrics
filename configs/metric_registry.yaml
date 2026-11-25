@@ -63,6 +63,30 @@ metrics:
     source_required: reference
     result_keys: []
     status: implemented
+  penetration_duration_tol_1cm:
+    origin: adapted
+    sources: [{paper: "holosoma eval_retargeting.py,", ref: "commit b633c2f, Apache-2.0"}]
+    deviation: "holosoma counts a frame when a robot geom's signed distance to ground/object is below -0.01 m; here the same -0.01 m tolerance is applied to the true per-frame sole z of the worse robot, foot-floor only, so it is not holosoma's geometry test"
+    verified_against_paper: false
+    needs: [pkls, mjcf]
+    stage: kinematic
+    unit: per_agent
+    scope: whole_clip
+    source_required: reference
+    result_keys: [whole_clip.foot_floor_penetration_tol]
+    status: implemented
+  foot_sliding_holosoma_style:
+    origin: adapted
+    sources: [{paper: "holosoma eval_retargeting.py,", ref: "commit b633c2f, Apache-2.0"}]
+    deviation: "holosoma compares a robot toe-sphere link with a SMPL-H toe joint (step 0.01 m per frame, frame 0 not planted); here the robot side is the ankle_roll link origin (no toe link is emitted) and the human side the SMPL-X foot joint 10/11 (GUESS: joint order), same 0.01 m xy step per frame (about 0.3 m/s at 30 fps), worse robot at the headline; also reports the max sliding speed in cm/s"
+    verified_against_paper: false
+    needs: [pkls, mjcf, human_npz]
+    stage: kinematic
+    unit: per_agent
+    scope: whole_clip
+    source_required: reference
+    result_keys: [whole_clip.foot_sliding_holosoma_style]
+    status: implemented
   contact_preservation:
     origin: adapted
     sources: [{paper: OmniRetarget, ref: Table II}]

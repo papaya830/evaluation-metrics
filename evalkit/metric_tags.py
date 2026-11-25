@@ -49,6 +49,13 @@ METRICS = (
     _k("foot_floor_penetration_duration_frac_{sole,pdf_literal}", "per_agent", "whole_clip", "reference", "fraction, lower is better",
        "frames where foot height (z - floor - offset) < 0, divided by T. `sole`: true per-frame sole z. `pdf_literal`: link origin as in the PDF",
        "leg-length mismatch makes the foot sink", "whole_clip.foot_floor_penetration"),
+    _k("penetration_duration_tol_1cm", "per_agent", "whole_clip", "reference", "fraction, lower is better",
+       "frames where the true sole z is below -0.01 m (holosoma's penetration tolerance), divided by T; worse robot at the headline",
+       "the foot sinks more than 1 cm; ignores the sub-centimetre dips the tolerance-0 duration counts", "whole_clip.foot_floor_penetration_tol"),
+    _k("foot_sliding_holosoma_style, foot_sliding_holosoma_style_max_speed", "per_agent", "whole_clip", "reference", "fraction, lower is better / cm/s",
+       "frames where the human foot's xy step is <= 0.01 m (planted) and the robot foot's step is > 0.01 m, divided by frames where either foot "
+       "is planted; max sliding speed = robot step * fps",
+       "the robot foot moves while the human foot stays put. The robot side is the ankle link origin, not a toe", "whole_clip.foot_sliding_holosoma_style"),
     _k("foot_floor_penetration_max_depth_cm_{sole,pdf_literal}", "per_agent", "whole_clip", "reference", "cm, lower is better",
        "deepest sink, same two variants", "worst-case floor clip", "whole_clip.foot_floor_penetration"),
     _k("inter_robot_penetration_max_depth_cm, _duration_frac, n_inter_robot_penetration_frames", "pair", "whole_clip", "reference",

@@ -24,6 +24,10 @@ def human_keypoints(pos_h, mapping=None) -> dict:
     return {role: pos_h[:, idx] for role, idx in mapping.items()}
 
 
+# GUESS (same assumption as above): SMPL-X body-joint order, 10 = left_foot, 11 = right_foot (toe-base joints). VERIFIED on the converted
+# clips: both exist in the (T,22,3) human arrays, lie below the ankle joints and 0.10-0.12 m from them in xy. Order matches cfg.foot_links.
+HUMAN_FOOT_JOINTS = (10, 11)
+
 AWD_ROLES = ("head", "left_shoulder", "right_shoulder", "left_elbow", "right_elbow",
              "left_wrist", "right_wrist")
 

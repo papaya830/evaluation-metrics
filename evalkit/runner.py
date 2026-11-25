@@ -14,12 +14,13 @@ from .adapters.diagnostics import lag_alignment
 from .geometry import estimate_height, height_ratio as _height_ratio
 from .hugdiag import (HAND_PAIRS, hand_gap_definitions, counted_class_depths, exclusion_sets, PAIR_CHOICES, hand_to_hand_min, hug_diagnostics, penetration_detail, series_stats,
                       torso_center_distance, wrist_pair_distances)
-from .keypoints import (AWD_ROLES, DEFAULT_HUMAN_KEYPOINTS, ROLES, check_human_keypoints,
+from .keypoints import (AWD_ROLES, DEFAULT_HUMAN_KEYPOINTS, HUMAN_FOOT_JOINTS, ROLES, check_human_keypoints,
                         human_keypoints, robot_keypoints)
 from .metrics.interaction import (DEFAULT_F1_TAUS_M, awd, contact_f1_by_tau, hand_gap, jpe,
                                   wrist_in_torso_share)
 from .metrics.kinematic import (DEFAULT_CONTACT_TOLERANCE_CM, DEFAULT_THETA_M_S,
-                                DEFAULT_THETA_SWEEP_M_S, contact_preservation, foot_floor_penetration_variants,
+                                DEFAULT_THETA_SWEEP_M_S, contact_preservation, foot_floor_penetration_tol,
+                                foot_floor_penetration_variants, foot_sliding_holosoma_style,
                                 foot_skating, foot_skating_theta_sweep, inter_robot_penetration, jerk_vs_human,
                                 skating_peak)
 from .scenarios.scenario import (DEFAULT_SWEEP_KS, DEFAULT_SWEEP_TAUS_M, PairSpec, analyze_human,
@@ -154,9 +155,26 @@ def run_clip(clip, scn, cfg, *, floor_height: float = 0.0, theta: float = DEFAUL
             blk["theta_sweep"] = foot_skating_theta_sweep(fp, clip.fps, DEFAULT_THETA_SWEEP_M_S,
                                                           floor_height=floor_height, foot_z=sole[i])
             whole["foot_skating"][f"robot{i}"] = blk
+        whole["foot_sliding_holosoma_style"] = {}
+        for i, pos, _ in robots:
+            hum = (clip.pos_h1, clip.pos_h2)[i - 1]
+            if hum.shape[1] <= max(HUMAN_FOOT_JOINTS):
+                whole["foot_sliding_holosoma_style"][f"robot{i}"] = {
+                    "status": "skipped", "reason": f"the human array has {hum.shape[1]} joints; foot joints {HUMAN_FOOT_JOINTS} are needed"}
+                continue
+            whole["foot_sliding_holosoma_style"][f"robot{i}"] = {
+                **foot_sliding_holosoma_style(pos[:, cfg.foot_indices(names)], hum[:, list(HUMAN_FOOT_JOINTS)], clip.fps),
+                "human_foot_joints": list(HUMAN_FOOT_JOINTS), "robot_foot_links": list(cfg.foot_links),
+                "note": "holosoma-style: human foot xy step <= 0.01 m = planted; robot step > 0.01 m while planted = sliding. The robot side is the "
+                        "ankle_roll link origin (no toe link is emitted), the human side the SMPL-X foot joint"}
     if wants("foot_floor_penetration", "whole_clip"):
         whole["foot_floor_penetration"] = {
             f"robot{i}": _penetration_block(pos[:, cfg.foot_indices(names)], sole[i], cfg.foot_sole_offset_m, floor_height)
+            for i, pos, _ in robots}
+        whole["foot_floor_penetration_tol"] = {
+            f"robot{i}": ({**foot_floor_penetration_tol(pos[:, cfg.foot_indices(names)], floor_height=floor_height, foot_z=sole[i]),
+                           "note": "holosoma-style secondary: a frame penetrates only if a foot's true sole z is below -0.01 m"}
+                          if sole[i] is not None else {"status": "skipped", "reason": "the clip carries no sole geometry (link-origin height used)"})
             for i, pos, _ in robots}
     if wants("inter_robot_penetration", "whole_clip"):
         radii = cfg.radii_for(names)

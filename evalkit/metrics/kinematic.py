@@ -223,6 +223,47 @@ def foot_floor_penetration_variants(foot_pos, sole_z=None, fixed_sole_offset: fl
     return out
 
 
+HOLOSOMA_PENETRATION_TOL_M = 0.01   # holosoma eval_retargeting.py: penetration_tolerance (commit b633c2f)
+HOLOSOMA_SLIDING_STEP_M = 0.01      # holosoma eval_retargeting.py: sliding_threshold, an xy step per frame in metres (not a speed)
+
+
+def foot_floor_penetration_tol(foot_pos, tol_m: float = HOLOSOMA_PENETRATION_TOL_M, floor_height: float = 0.0, foot_z=None) -> dict:
+    """Secondary, holosoma-style penetration duration: a frame penetrates if ANY foot is more than `tol_m` below the floor,
+    h = z - floor_height < -tol_m (strict). `foot_z` (T,F), if given, is the true per-frame sole height and replaces the link-origin z.
+    duration_frac = penetrating frames / T. The existing tolerance-0 keys are not touched."""
+    f = _feet(foot_pos)
+    h = _heights(f, floor_height, 0.0, foot_z)
+    frames = (h < -tol_m).any(axis=1)
+    return {"duration_frac": float(frames.mean()), "n_frames_penetrating": int(frames.sum()), "n_frames": int(f.shape[0]),
+            "tolerance_m": float(tol_m), "floor_height_m": float(floor_height),
+            "height_source": "true_sole_z (per frame)" if foot_z is not None else "link_origin_z"}
+
+
+def foot_sliding_holosoma_style(robot_foot_pos, human_foot_pos, fps: float, step_threshold_m: float = HOLOSOMA_SLIDING_STEP_M) -> dict:
+    """Secondary, holosoma-style foot sliding (eval_retargeting.py detect_foot_sliding + utils.extract_foot_sticking_sequence_velocity).
+
+    Per foot, step_t = ||xy_t - xy_{t-1}|| for t = 1..T-1 (metres per frame; frame 0 has no step and is not counted).
+    A foot is PLANTED when the HUMAN foot's step <= `step_threshold_m`; it SLIDES when planted and the ROBOT foot's step > threshold.
+    sliding_frac = frames where any foot slides / frames where any foot is planted (NaN if no frame has a planted foot).
+    max_sliding_speed_cm_s = max over sliding feet and frames of robot step * fps * 100 (NaN if none slides).
+    Inputs are (T,F,3), the same foot order on both sides."""
+    r, h = (np.asarray(x, dtype=np.float64) for x in (robot_foot_pos, human_foot_pos))
+    if r.ndim != 3 or r.shape != h.shape or r.shape[-1] != 3:
+        raise ValueError(f"robot and human foot positions must both be (T,F,3), got {r.shape} and {h.shape}")
+    if r.shape[0] < 2:
+        raise ValueError(f"foot sliding needs >= 2 frames, got {r.shape[0]}")
+    rs = np.linalg.norm(np.diff(r[:, :, :2], axis=0), axis=-1)   # (T-1, F), m per frame
+    hs = np.linalg.norm(np.diff(h[:, :, :2], axis=0), axis=-1)
+    planted = hs <= step_threshold_m
+    slides = planted & (rs > step_threshold_m)
+    n_planted, n_slide = int(planted.any(axis=1).sum()), int(slides.any(axis=1).sum())
+    nan = float("nan")
+    return {"foot_sliding_frac": n_slide / n_planted if n_planted else nan,
+            "n_sliding_frames": n_slide, "n_planted_frames": n_planted,
+            "max_sliding_speed_cm_s": float(rs[slides].max() * fps * M_TO_CM) if slides.any() else nan,
+            "step_threshold_m": float(step_threshold_m), "fps": float(fps), "n_steps": int(rs.shape[0])}
+
+
 DEFAULT_CONTACT_TOLERANCE_CM = 2.0  # GUESS: how deep an intended-contact overlap may be
 
 

@@ -96,6 +96,10 @@ def _status_record(key, rec, res):
         return "na", f"scenario {scn} does not compute it (metric_scope)"
     if key == "jpe" and _at(res, "whole_clip", "jpe", "status") == "skipped":
         return "not_run", _at(res, "whole_clip", "jpe", "reason")
+    if key == "foot_sliding_holosoma_style" and _at(res, "whole_clip", "foot_sliding_holosoma_style", "robot1", "status") == "skipped":
+        return "not_run", _at(res, "whole_clip", "foot_sliding_holosoma_style", "robot1", "reason")
+    if key == "penetration_duration_tol_1cm" and _at(res, "whole_clip", "foot_floor_penetration_tol", "robot1", "status") == "skipped":
+        return "not_run", _at(res, "whole_clip", "foot_floor_penetration_tol", "robot1", "reason")
     if key == "true_sole_foot_height" and not str(res["meta"].get("foot_height_primary", "")).startswith("true per-frame sole z"):
         return "not_run", "the clip carries no sole geometry (link-origin height used)"
     if key == "baseline_f1" and not _at(res, "whole_clip", "f1", "tau_0.35", "n_contact_frames"):
@@ -114,6 +118,11 @@ def headline(key: str, res: dict) -> list:
         return [("sole_penetration_max_depth", _worse(_both(res, "whole_clip", "foot_floor_penetration", "headline_true_sole", "max_depth_cm")), "cm", "lower", 0)]
     if key == "foot_penetration_duration":
         return [("sole_penetration_duration", _worse(_both(res, "whole_clip", "foot_floor_penetration", "secondary_duration_tol0_true_sole", "duration_frac")), "fraction", "lower", 0)]
+    if key == "penetration_duration_tol_1cm":
+        return [("penetration_duration_tol_1cm", _worse(_both(res, "whole_clip", "foot_floor_penetration_tol", "duration_frac")), "fraction", "lower", 0)]
+    if key == "foot_sliding_holosoma_style":
+        return [("foot_sliding_holosoma_style", _worse(_both(res, "whole_clip", "foot_sliding_holosoma_style", "foot_sliding_frac")), "fraction", "lower", 0),
+                ("foot_sliding_holosoma_style_max_speed", _worse(_both(res, "whole_clip", "foot_sliding_holosoma_style", "max_sliding_speed_cm_s")), "cm/s", "lower", 0)]
     if key == "foot_skating_duration":
         return [("skating_duration_pdf", _worse(_both(res, "whole_clip", "foot_skating", "primary_pdf_definition", "skating_duration_frac")), "fraction", "lower", 0)]
     if key == "foot_skating_max_velocity":
