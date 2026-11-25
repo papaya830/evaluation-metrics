@@ -12,12 +12,16 @@ import numpy as np
 
 from .io import load_npz
 from .keypoints import human_keypoints
-from .scenarios.scenario import (analyze_human, evaluate_reach, evaluate_success, min_distance,
+from .scenarios.scenario import (analyze_human, evaluate_reach, evaluate_success, load_scenario, min_distance,
                                  pair_distance_series, scenario_for_clip)
 
 
-def check_clip(clip_id, npz_path, clips_config=None) -> dict:
-    scn, origin = scenario_for_clip(clip_id, clips_config)
+def check_clip(clip_id, npz_path, clips_config=None, scenario=None) -> dict:
+    """`scenario`: a built-in name or a YAML path that replaces the clips.yaml choice (no trigger overrides)."""
+    if scenario:
+        scn, origin = load_scenario(scenario), f"--scenario {scenario}"
+    else:
+        scn, origin = scenario_for_clip(clip_id, clips_config)
     clip = load_npz(npz_path)
     h1, h2 = human_keypoints(clip.pos_h1), human_keypoints(clip.pos_h2)
     T, fps = len(h1["pelvis"]), clip.fps
@@ -83,19 +87,19 @@ def format_check(r: dict) -> str:
             L.append("  success: no detector configured (type none)")
         else:
             extra = {k: v for k, v in s.items() if k in ("longest_run_frames", "n_qualifying_runs", "dist_m", "min_frames",
-                                                           "max_std_m", "std_of", "std_criterion_can_fail", "wrists", "agents")}
+                                                           "max_std_m", "std_of", "std_criterion_can_fail", "wrists", "pairs", "agents")}
             L.append(f"  success on the human: {'FIRES' if s['success'] else 'does NOT fire'}  {extra}")
     for f in r["flags"]:
         L.append(f"  FLAG: {f}")
     return "\n".join(L)
 
 
-def check_scenarios(clips, npz_dir="data/common", method="omni", clips_config=None, echo=print) -> list:
+def check_scenarios(clips, npz_dir="data/common", method="omni", clips_config=None, echo=print, scenario=None) -> list:
     """`method` only selects which converted npz supplies the human arrays (the human is identical per clip up to a
     trimmed tail frame; omni is never tail-trimmed)."""
     results = []
     for c in clips:
-        r = check_clip(c, Path(npz_dir) / f"{c}_{method}.npz", clips_config)
+        r = check_clip(c, Path(npz_dir) / f"{c}_{method}.npz", clips_config, scenario)
         echo(format_check(r) + "\n")
         results.append(r)
     flagged = [r["clip"] for r in results if r["flags"]]

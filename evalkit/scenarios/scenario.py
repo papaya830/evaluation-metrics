@@ -16,14 +16,14 @@ import yaml
 
 from ..geometry import point_to_box, torso_box
 from ..keypoints import ROLES
-from .windows import (find_contact_windows, hug_success, handshake_success, phase_labels,
-                      phase_ranges, window_mask)
+from .windows import (distance_duration_success, find_contact_windows, hug_success, handshake_success,
+                      phase_labels, phase_ranges, window_mask)
 
 KNOWN_METRICS = frozenset({
     "foot_skating", "foot_floor_penetration", "inter_robot_penetration", "jerk",
     "contact_preservation", "awd", "jpe", "f1_whole_clip", "f1_in_window", "f1_wrist_pdf",
     "hand_gap", "success", "wrist_in_torso"})
-SUCCESS_TYPES = ("handshake", "hug", "none")
+SUCCESS_TYPES = ("handshake", "hug", "distance_duration", "none")
 BUILTIN_DIR = Path(__file__).parent
 
 
@@ -81,6 +81,21 @@ def _pairs(raw, what: str) -> tuple:
     return tuple(out)
 
 
+def _check_distance_duration(s: dict, contact_pairs) -> None:
+    for k in ("dist_m", "min_frames"):
+        if k not in s:
+            raise ValueError(f"success.type distance_duration needs {k}")
+    if not float(s["dist_m"]) > 0 or int(s["min_frames"]) < 1 or int(s["min_frames"]) != s["min_frames"]:
+        raise ValueError("distance_duration needs dist_m > 0 and an integer min_frames >= 1")
+    for k in ("pairs", "agents"):
+        if s.get(k, "any") not in ("any", "all"):
+            raise ValueError(f"success.{k} must be 'any' or 'all'")
+    if not contact_pairs:
+        raise ValueError("distance_duration success needs at least one contact pair to measure")
+    if s.get("agents", "any") == "all" and not all(p.get("symmetric") for p in contact_pairs):
+        raise ValueError("agents: all needs every contact pair to be symmetric so both agents are measured")
+
+
 def scenario_from_dict(d: dict) -> Scenario:
     for k in ("name", "contact_pairs", "trigger", "phases", "success", "metric_scope"):
         if k not in d:
@@ -89,6 +104,8 @@ def scenario_from_dict(d: dict) -> Scenario:
     success = dict(d["success"])
     if success.get("type") not in SUCCESS_TYPES:
         raise ValueError(f"success.type must be one of {SUCCESS_TYPES}")
+    if success["type"] == "distance_duration":
+        _check_distance_duration(success, d["contact_pairs"])
     whole, inw = tuple(ms.get("whole_clip") or ()), tuple(ms.get("in_window") or ())
     unknown = (set(whole) | set(inw)) - KNOWN_METRICS
     if unknown:
@@ -256,6 +273,12 @@ def evaluate_success(scn: Scenario, series, mask, kp1: dict = None, kp2: dict = 
             pos = (kp1[a] + kp2[b]) / 2
         r = handshake_success(series[0].d, mask, s.get("dist_m", 0.3), s.get("min_frames", 10),
                               s.get("max_std_m", 0.15), s.get("std_of", "distance"), pos)
+    elif kind == "distance_duration":
+        by_agent = {}
+        for ps in series:
+            by_agent.setdefault(ps.agent_a, []).append(ps.d)
+        r = distance_duration_success([np.stack(by_agent[a]) for a in sorted(by_agent)], mask, float(s["dist_m"]),
+                                      int(s["min_frames"]), s.get("pairs", "any"), s.get("agents", "any"))
     else:  # hug
         by_agent = {}
         for ps in series:

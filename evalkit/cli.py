@@ -293,7 +293,21 @@ def _cmd_export_summary(a) -> int:
 
 def _cmd_check_scenarios(a) -> int:
     from .scenario_check import check_scenarios
-    check_scenarios(a.clips.split(","), a.npz_dir, a.method, a.clips_config)
+    check_scenarios(a.clips.split(","), a.npz_dir, a.method, a.clips_config, scenario=a.scenario)
+    return 0
+
+
+def _cmd_new_scenario(a) -> int:
+    from .scenarios.builder import sentence, write_scenario
+    try:
+        write_scenario(a.choices, a.out)
+        choices = json.loads(Path(a.choices).read_text())
+        text = sentence(choices)
+    except (ValueError, FileExistsError, OSError) as e:
+        print(f"new-scenario: {e}")
+        return 2
+    print(f"wrote {a.out}\n{text}\n\nCheck it on the human clips (no robot data needed):\n"
+          f"  python -m evalkit check-scenarios --clips 377,1137 --scenario {a.out}")
     return 0
 
 
@@ -419,7 +433,11 @@ def main(argv=None) -> int:
     cs.add_argument("--clips", default="1137,377,2367,1000"), cs.add_argument("--npz-dir", default="data/common")
     cs.add_argument("--method", default="omni", help="which converted npz supplies the human arrays (default: omni)")
     cs.add_argument("--clips-config", default=None)
+    cs.add_argument("--scenario", help="a built-in name or a scenario YAML (e.g. from new-scenario) used for every clip instead of configs/clips.yaml")
     cs.set_defaults(fn=_cmd_check_scenarios)
+    ns = sub.add_parser("new-scenario", help="validate scenario-builder choices (JSON) and write the scenario YAML")
+    ns.add_argument("--from", dest="choices", required=True, help="choices JSON, same fields as the builder page"), ns.add_argument("--out", required=True)
+    ns.set_defaults(fn=_cmd_new_scenario)
     es = sub.add_parser("export-site", help="manifest.json, videos and index.html for a static results viewer")
     es.add_argument("--reports", nargs="+", required=True, help="results/<clip> directories (each with report.json)")
     es.add_argument("--videos", help="directory the paths in configs/videos.yaml are relative to")

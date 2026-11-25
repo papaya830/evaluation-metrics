@@ -377,6 +377,9 @@ def _success_variants(scn, series_r, mask, r1, r2, pairs, box, ratio) -> dict:
             "position_std": {**evaluate_success(pos, series_r, mask, r1, r2),
                              "note": "labelled variant (std of the hand midpoint); NOT claimed to be the "
                                      "Beyond Mimicry definition: verify against the paper"}}
+    if kind == "distance_duration":
+        return {"distance_duration": {**evaluate_success(scn, series_r, mask),
+                                      "note": "generic distance-and-duration rule on the scenario's contact pairs"}}
     center = pair_distance_series(pairs, r1, r2, *box, depth_scale=ratio, torso_distance="center")
     return {
         "box_surface": {**evaluate_success(scn, series_r, mask), "note": "distance to the torso box surface"},

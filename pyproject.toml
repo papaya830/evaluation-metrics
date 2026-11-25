@@ -20,7 +20,7 @@ fk = ["mujoco>=3"]
 include = ["evalkit*"]
 
 [tool.setuptools.package-data]
-"evalkit.scenarios" = ["*.yaml"]
+"evalkit.scenarios" = ["*.yaml", "*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

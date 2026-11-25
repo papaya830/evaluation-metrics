@@ -154,7 +154,8 @@ def headline(key: str, res: dict) -> list:
         return [("jpe", _worse(v), "m", "lower", 0)]
     if key == "task_success":
         s = _at(iw, "success") or {}
-        b = (_at(s, "distance_std", "success") if "distance_std" in s else _at(s, "box_surface", "success"))
+        b = (_at(s, "distance_std", "success") if "distance_std" in s else
+             _at(s, "distance_duration", "success") if "distance_duration" in s else _at(s, "box_surface", "success"))
         return [("task_success", None if b is None else int(bool(b)), "bool", "higher", 0)]
     return []
 

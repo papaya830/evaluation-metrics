@@ -128,6 +128,8 @@ def _success_cell(res) -> str:
         return "n/a"
     if "distance_std" in s:
         return f"dist-std {fmt(s['distance_std']['success'])}, pos-std {fmt(s['position_std']['success'])}"
+    if "distance_duration" in s:
+        return f"distance-duration {fmt(s['distance_duration']['success'])}"
     return f"surface {fmt(s['box_surface']['success'])}, centre {fmt(s['torso_center']['success'])}"
 
 

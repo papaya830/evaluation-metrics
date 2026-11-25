@@ -127,3 +127,28 @@ def hug_success(wrist_d, mask, dist_m: float = 0.45, min_frames: int = 3,
     longest = max((e - s for s, e in rs), default=0)
     return {"success": longest >= min_frames, "longest_run_frames": longest, "dist_m": dist_m,
             "min_frames": min_frames, "wrists": wrists, "agents": agents}
+
+
+def distance_duration_success(agent_d, mask, dist_m: float, min_frames: int,
+                              pairs: str = "any", agents: str = "any") -> dict:
+    """Generic success: distance below dist_m for >= min_frames CONSECUTIVE in-window frames.
+
+    agent_d: list with one (P, T) array per measured agent (P = that agent's pair distances).
+    Per frame and agent, `pairs` 'any' / 'all' of its P distances must be < dist_m; across agents `agents`
+    'any' / 'all' must satisfy that. Success = a run of >= min_frames such frames inside `mask`
+    (a run is cut at every frame that fails or lies outside the window).
+    """
+    if pairs not in ("any", "all") or agents not in ("any", "all"):
+        raise ValueError("pairs and agents must each be 'any' or 'all'")
+    if min_frames < 1:
+        raise ValueError("min_frames must be >= 1")
+    per_agent = []
+    for d in agent_d:
+        near = np.asarray(d, dtype=np.float64) < dist_m        # NaN compares False
+        per_agent.append(near.any(axis=0) if pairs == "any" else near.all(axis=0))
+    frame = np.stack(per_agent).any(axis=0) if agents == "any" else np.stack(per_agent).all(axis=0)
+    rs = runs(frame & np.asarray(mask, dtype=bool))
+    longest = max((e - s for s, e in rs), default=0)
+    return {"success": longest >= min_frames, "longest_run_frames": longest, "dist_m": dist_m,
+            "min_frames": min_frames, "pairs": pairs, "agents": agents,
+            "qualifying_runs": [{"start": s, "end": e} for s, e in rs if e - s >= min_frames]}
