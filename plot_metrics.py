@@ -34,7 +34,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Patch
 
-PALETTE = ["#d9783f", "#4f86b8", "#4c9f6b", "#8a6bb0", "#b5a13a", "#6f6f6f"]
+PALETTE = ["#E07B54", "#5B8DB8", "#4c9f6b", "#8a6bb0", "#b5a13a", "#6f6f6f"]
 
 
 def is_pd(stage):

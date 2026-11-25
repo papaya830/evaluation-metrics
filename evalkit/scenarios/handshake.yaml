@@ -4,7 +4,7 @@ contact_pairs:
   - {a: right_wrist, b: right_wrist}
 trigger:                # applied to HUMAN wrist distance
   tau_m: 0.35           # GUESS (matches the PDF's contact-preservation tau)
-  k_frames: 5           # GUESS (~0.08 s at 59.94 fps)
+  k_frames: 5           # GUESS (~0.17 s at the 30 fps clip rate; clips are stride-resampled to 29.97)
   margin_m: 0.05        # GUESS: end trigger is d > tau + margin
   hysteresis: true
 phases:
