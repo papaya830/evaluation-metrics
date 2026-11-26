@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -276,6 +277,8 @@ def _cmd_report(a) -> int:
     if not a.no_plots:
         written += make_all_plots(runs, out, theme=a.theme, tau=a.plot_tau, json_path=jpath, metrics=keys)
     print("\nwrote:\n  " + "\n  ".join(str(w) for w in [out / "report.txt", *written]))
+    from .summary import make_style, read_records, summary_text
+    print("\n" + summary_text(read_records([jpath]), make_style(sys.stdout, a.no_color)))   # reads the file just written
     return 0
 
 
@@ -293,7 +296,19 @@ def _cmd_export_summary(a) -> int:
 
 def _cmd_check_scenarios(a) -> int:
     from .scenario_check import check_scenarios
-    check_scenarios(a.clips.split(","), a.npz_dir, a.method, a.clips_config, scenario=a.scenario)
+    from .summary import make_style
+    style = None if a.plain else make_style(sys.stdout, a.no_color)
+    check_scenarios(a.clips.split(","), a.npz_dir, a.method, a.clips_config, scenario=a.scenario, style=style)
+    return 0
+
+
+def _cmd_summary(a) -> int:
+    from .summary import make_style, read_records, summary_json, summary_text
+    try:
+        records = read_records(a.reports)
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"summary: {e}")
+    print(summary_json(records) if a.json else summary_text(records, make_style(sys.stdout, a.no_color), verbose=a.verbose))
     return 0
 
 
@@ -389,6 +404,7 @@ def main(argv=None) -> int:
     v.add_argument("--raw-qpos", help="npz with a 'qpos' array (e.g. omni/p1_raw.npz) to compare robot 1's converted qpos with")
     v.set_defaults(fn=_cmd_verify)
     rp = sub.add_parser("report", help="tables, observations, JSON, CSV and plots for several variants of a clip")
+    rp.add_argument("--no-color", action="store_true", help="never colour the closing summary")
     rp.add_argument("--clips", nargs="*", help="converted npz files (or use --clip/--methods to convert on the fly)")
     rp.add_argument("--clip"), rp.add_argument("--methods", help="e.g. gmr,omni,omni_partner,omni_sticking-off")
     rp.add_argument("--runs-root"), rp.add_argument("--mjcf-gmr"), rp.add_argument("--mjcf-omni"), rp.add_argument("--paths")
@@ -440,7 +456,15 @@ def main(argv=None) -> int:
     cs.add_argument("--method", default="omni", help="which converted npz supplies the human arrays (default: omni)")
     cs.add_argument("--clips-config", default=None)
     cs.add_argument("--scenario", help="a built-in name or a scenario YAML (e.g. from new-scenario) used for every clip instead of configs/clips.yaml")
+    cs.add_argument("--plain", action="store_true", help="the long plain-text output instead of the short summary")
+    cs.add_argument("--no-color", action="store_true", help="never use colour")
     cs.set_defaults(fn=_cmd_check_scenarios)
+    su = sub.add_parser("summary", help="readable terminal summary of one or more report.json files (reads only)")
+    su.add_argument("reports", nargs="+", help="report.json file(s); one column per run, one table per clip")
+    su.add_argument("--no-color", action="store_true", help="never use colour")
+    su.add_argument("--verbose", action="store_true", help="print every warning in full instead of one line per kind")
+    su.add_argument("--json", action="store_true", help="print the grouped table as JSON instead")
+    su.set_defaults(fn=_cmd_summary)
     ns = sub.add_parser("new-scenario", help="validate scenario-builder choices (JSON) and write the scenario YAML")
     ns.add_argument("--from", dest="choices", required=True, help="choices JSON, same fields as the builder page"), ns.add_argument("--out", required=True)
     ns.set_defaults(fn=_cmd_new_scenario)

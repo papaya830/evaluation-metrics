@@ -94,13 +94,15 @@ def format_check(r: dict) -> str:
     return "\n".join(L)
 
 
-def check_scenarios(clips, npz_dir="data/common", method="omni", clips_config=None, echo=print, scenario=None) -> list:
-    """`method` only selects which converted npz supplies the human arrays (the human is identical per clip up to a
+def check_scenarios(clips, npz_dir="data/common", method="omni", clips_config=None, echo=print, scenario=None, style=None) -> list:
+    """`style` (a summary.Style) selects the short pretty view; None keeps the plain text. `method` only selects which converted npz supplies the human arrays (the human is identical per clip up to a
     trimmed tail frame; omni is never tail-trimmed)."""
     results = []
+    if style is not None:
+        from .summary import format_pretty
     for c in clips:
         r = check_clip(c, Path(npz_dir) / f"{c}_{method}.npz", clips_config, scenario)
-        echo(format_check(r) + "\n")
+        echo((format_check(r) if style is None else format_pretty(r, style)) + "\n")
         results.append(r)
     flagged = [r["clip"] for r in results if r["flags"]]
     echo(f"flagged clips: {', '.join(flagged) if flagged else 'none'}")

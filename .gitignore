@@ -36,3 +36,9 @@ site/
 
 # Derived chart output (from InterHuman-derived metrics)
 charts/
+
+# Recordings, viewer databases, model folders and retarget outputs
+*.sqlite3
+*.mp4
+**/smplx*/
+**/hs_out/
