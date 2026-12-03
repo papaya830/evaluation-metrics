@@ -338,7 +338,7 @@ def test_replay_uses_the_exported_gap_curve_for_flags_and_the_worst_frame(tmp_pa
     plain = _run_page(tmp_path, rep, hash_="#viewer")
     assert "No per-frame gap curve is loaded for that viewer's clip." in plain["rootText"] and plain["polylines"] == 0
     res = _run_page(tmp_path, rep, hash_="#viewer", curves=[curves])
-    assert res["polylines"] == 4 and res["markers"] == 2 and res["underRects"] >= 1                        # human raw, scaled human, gmr, omni; one marker each
+    assert res["polylines"] == 4 and res["markers"] == 4 and res["underRects"] >= 1                        # human raw, scaled human, gmr, omni; one marker each, plus the two dots of the legend swatch
     assert "Flagged: the hand gap is above 30 cm" in res["rootText"] and "Worst frame: " in res["rootText"]
     assert "Robot and human frames are aligned by an assumption (frame 0)." in res["rootText"] and "threshold 30 cm" in res["rootText"]
 

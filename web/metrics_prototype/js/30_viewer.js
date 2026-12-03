@@ -25,6 +25,19 @@ function poly(t, vals, style) {
   const sc = chartScale(t), pts = vals.map((v, i) => chartX(t, i).toFixed(1) + "," + (CH.T + sc.plotH * (1 - v / sc.ymax)).toFixed(1)).join(" ");
   return sv("polyline", { points: pts, fill: "none", style });
 }
+// The styles of the chart: the plot AND its legend draw from these, so the two cannot drift apart.
+const GAP_STYLE = {
+  humanRaw: "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:6 4", humanScaled: "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:1 4;stroke-linecap:round",
+  threshold: "stroke:var(--amber-fg);stroke-width:1.5;stroke-dasharray:2 3", cursor: "stroke:var(--fg);stroke-width:1.5",
+  windowFill: "rgba(55,138,221,.18)", holdFill: "rgba(216,90,48,.2)", robot: (col, selected) => "stroke:" + col + ";stroke-width:2" + (selected ? "" : ";opacity:.6"),
+};
+// the one sentence for what is flagged; the replay panel's "Flagged:" line and the chart legend both use it
+const flagText = (lim) => "the hand gap is above " + fmt(lim.cm) + " cm (" + lim.src + ")";
+function runsOf(bools) {   // [start, end) runs of true
+  const out = []; let a = null;
+  bools.forEach((b, i) => { if (b && a === null) a = i; if ((!b || i === bools.length - 1) && a !== null) { out.push([a, b ? i + 1 : i]); a = null; } });
+  return out;
+}
 function runsUnder(vals, thr) {
   const out = []; let a = null;
   vals.forEach((v, i) => { if (v < thr && a === null) a = i; if ((v >= thr || i === vals.length - 1) && a !== null) { out.push([a, v < thr ? i + 1 : i]); a = null; } });
@@ -34,36 +47,52 @@ function runsUnder(vals, thr) {
 // precomputed (tools/export_gap_curves.py); the line, its label, the rows under the plot and the flags are drawn from those values in the page.
 function curveCard(t, lim, mode) {
   const far = mode === "far_human";   // the difference-from-the-human view: no threshold, no human curves
-  const cv = t.curves, thr = lim ? lim.cm : cv.threshold_cm, srcWord = !lim ? "stored rule" : lim.src === "your passing target" ? "your passing target" : /guess/.test(lim.src) ? "shipped default, a guess" : "stored rule", sc = chartScale(t, far ? null : thr), y = (v) => CH.T + sc.plotH * (1 - v / sc.ymax), fps = cv.fps;
+  const cv = t.curves, thr = lim ? lim.cm : cv.threshold_cm, srcWord = lim ? lim.src : "stored default", sc = chartScale(t, far ? null : thr), y = (v) => CH.T + sc.plotH * (1 - v / sc.ymax), fps = cv.fps;
   const svg = sv("svg", { viewBox: "0 0 " + CH.W + " " + CH.H, role: "img", "aria-label": far ? "Difference from the human's hand gap per frame, cm" : "Hand gap per frame, cm", style: "width:100%;height:auto" });
   const plot = sv("g", { "clip-path": "url(#gapclip)" });   // curves above the fitted axis are cut off at the top of the plot
   svg.append(sv("defs", {}, sv("clipPath", { id: "gapclip" }, sv("rect", { x: CH.L, y: CH.T, width: CH.W - CH.L - CH.R, height: sc.plotH }))));
   const sel = t.columns[st.method], selWin = (cv.candidates[sel] || Object.values(cv.candidates)[0]).windows;
-  selWin.forEach((w) => svg.append(sv("rect", { x: chartX(t, w[0]), y: CH.T, width: chartX(t, w[1]) - chartX(t, w[0]), height: sc.plotH, fill: "rgba(55,138,221,.18)" }, sv("title", { text: "scored window" }))));
-  t.header.windows.forEach((w) => { if (w.hold_start_s != null) svg.append(sv("rect", { x: chartX(t, w.hold_start_s * fps), y: CH.T, width: chartX(t, w.hold_end_s * fps) - chartX(t, w.hold_start_s * fps), height: sc.plotH, fill: "rgba(216,90,48,.2)" }, sv("title", { text: "hold" }))); });
+  selWin.forEach((w) => svg.append(sv("rect", { x: chartX(t, w[0]), y: CH.T, width: chartX(t, w[1]) - chartX(t, w[0]), height: sc.plotH, fill: GAP_STYLE.windowFill }, sv("title", { text: "scored window" }))));
+  t.header.windows.forEach((w) => { if (w.hold_start_s != null) svg.append(sv("rect", { x: chartX(t, w.hold_start_s * fps), y: CH.T, width: chartX(t, w.hold_end_s * fps) - chartX(t, w.hold_start_s * fps), height: sc.plotH, fill: GAP_STYLE.holdFill }, sv("title", { text: "hold" }))); });
   svg.append(sv("line", { class: "axis", x1: CH.L, x2: CH.W - CH.R, y1: y(0), y2: y(0) }), sv("line", { class: "axis", x1: CH.L, x2: CH.L, y1: CH.T, y2: y(0) }),
     sv("text", { class: "cand", x: CH.L - 4, y: y(0) + 3, "text-anchor": "end", text: "0" }), sv("text", { class: "cand", x: CH.L - 4, y: CH.T + 8, "text-anchor": "end", text: fmt(sc.ymax) + " cm" }),
     sv("text", { class: "cand", x: CH.L, y: CH.H - 6, text: "0 s" }), sv("text", { class: "cand", x: CH.W - CH.R, y: CH.H - 6, "text-anchor": "end", text: ((sc.N - 1) / fps).toFixed(2) + " s" }));
-  if (!far) svg.append(sv("line", { x1: CH.L, x2: CH.W - CH.R, y1: y(thr), y2: y(thr), style: "stroke:var(--amber-fg);stroke-width:1.5;stroke-dasharray:2 3" }, sv("title", { text: "threshold " + fmt(thr) + " cm: " + (lim && lim.src === "your passing target" ? "your passing target" : cv.threshold_source) })),
-    sv("text", { class: "cand", x: CH.L + 6, y: y(thr) - 3, text: "threshold " + fmt(thr) + " cm (" + srcWord + ")" }));
-  if (!far) plot.append(poly(t, cv.human_raw, "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:6 4"), poly(t, cv.human_scaled.values, "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:1 4;stroke-linecap:round"));
+  if (!far) svg.append(sv("line", { x1: CH.L, x2: CH.W - CH.R, y1: y(thr), y2: y(thr), style: GAP_STYLE.threshold }, sv("title", { text: "threshold " + fmt(thr) + " cm: " + (lim && lim.src === "your passing target" ? "your passing target" : cv.threshold_source) })),
+    sv("text", { class: "cand", x: CH.L + 6, y: y(thr) - 3, text: "threshold " + fmt(thr) + " cm" + (lim && lim.src === "your passing target" ? " (your target)" : "") }));   // short on the plot; the legend says where it comes from
+  if (!far) plot.append(poly(t, cv.human_raw, GAP_STYLE.humanRaw), poly(t, cv.human_scaled.values, GAP_STYLE.humanScaled));
   sc.labels.forEach((c, k) => {
     const cd = cv.candidates[c], col = candColor(c), vals = cd.values;
-    plot.append(poly(t, vals, "stroke:" + col + ";stroke-width:2" + (c === sel ? "" : ";opacity:.6")));
+    plot.append(poly(t, vals, GAP_STYLE.robot(col, c === sel)));
     let best = null;
     cd.windows.forEach((w) => { for (let i = w[0]; i < Math.min(w[1], vals.length); i++) { if (best === null || vals[i] < vals[best]) best = i; } });
     if (best !== null) svg.append(sv("circle", { cx: chartX(t, best), cy: y(vals[best]), r: 4, fill: col, stroke: "var(--card)", "stroke-width": 1.5 }, sv("title", { text: candName(c) + " closest frame " + best + ": " + String(vals[best]) + " cm" })));
-    const ry = CH.T + sc.plotH + 6 + k * CH.ROW;     // this candidate's own row: frames under the threshold are shaded
-    svg.append(sv("text", { class: "cand", x: CH.L - 4, y: ry + 8, "text-anchor": "end", text: candName(c) }));
-    if (!far) runsUnder(vals, thr).forEach(([a, b]) => svg.append(sv("rect", { x: chartX(t, a), y: ry, width: Math.max(1.5, chartX(t, b) - chartX(t, a)), height: CH.ROW - 3, fill: col }, sv("title", { text: candName(c) + " under the threshold, frames " + a + " to " + (b - 1) }))));
+    const ry = CH.T + sc.plotH + 6 + k * CH.ROW;     // this candidate's own row: the frames the rule flags (above the limit, inside its window) are shaded
+    if (!far) svg.append(sv("text", { class: "cand", x: CH.L - 4, y: ry + 8, "text-anchor": "end", text: candName(c) }));
+    if (!far) runsOf(vals.map((v, f) => v > thr && cd.windows.some((w) => f >= w[0] && f < w[1]))).forEach(([a, b]) => svg.append(sv("rect", { x: chartX(t, a), y: ry, width: Math.max(1.5, chartX(t, b) - chartX(t, a)), height: CH.ROW - 3, fill: col }, sv("title", { text: candName(c) + " flagged, frames " + a + " to " + (b - 1) }))));
   });
   svg.append(plot);
-  ui.chartHead = sv("line", { x1: chartX(t, st.frame), x2: chartX(t, st.frame), y1: CH.T, y2: CH.T + sc.plotH, style: "stroke:var(--fg);stroke-width:1.5" });
+  ui.chartHead = sv("line", { x1: chartX(t, st.frame), x2: chartX(t, st.frame), y1: CH.T, y2: CH.T + sc.plotH, style: GAP_STYLE.cursor });
   svg.append(ui.chartHead);
-  const r = cv.rule || {}, ratio = cv.human_scaled.ratio;
-  return h("div", { class: "wcard" }, h("h3", { text: far ? "Difference from the human's hand gap per frame (cm)" : "Hand gap per frame (cm)" }), svg,
+  const r = cv.rule || {}, ratio = cv.human_scaled.ratio, holdDrawn = t.header.windows.some((w) => w.hold_start_s != null);
+  // the legend lists only what is drawn above: robots, human curves, threshold, band(s), dots, cursor and the flagged bars, in the plot's own styles
+  const sw = (...kids) => sv("svg", { width: 30, height: 12, viewBox: "0 0 30 12", "aria-hidden": "true" }, ...kids);
+  const swLine = (style) => sw(sv("line", { x1: 1, x2: 29, y1: 6, y2: 6, style })), swBox = (fill) => sw(sv("rect", { x: 1, y: 1, width: 28, height: 10, fill }));
+  const swDots = (cols) => sw(...cols.map((col, k) => sv("circle", { cx: 8 + k * 14, cy: 6, r: 4, fill: col, stroke: "var(--card)", "stroke-width": 1.5 })));
+  const swBars = (cols) => sw(...cols.map((col, k) => sv("rect", { x: 3, y: 1 + k * 5.5, width: 24, height: 4, fill: col })));
+  const li = (swatch, text) => h("span", { class: "gleg-i" }, swatch, h("span", { text }));
+  const w0 = selWin[0], cols = sc.labels.map((c) => candColor(c));
+  const legend = h("div", { class: "gleg", role: "list", "aria-label": "Chart legend" },
+    ...sc.labels.map((c) => li(swLine(GAP_STYLE.robot(candColor(c), c === sel)), candName(c) + (far ? " robot: difference from the scaled human" : " robot"))),
+    far ? null : li(swLine(GAP_STYLE.humanRaw), "human, raw"),
+    far || !cv.human_scaled.values.length ? null : li(swLine(GAP_STYLE.humanScaled), "human scaled to the robot's size (× " + ratio.toFixed(3) + ")"),
+    far ? null : li(swLine(GAP_STYLE.threshold), "threshold " + fmt(thr) + " cm (" + srcWord + ")"),
+    w0 ? li(swBox(GAP_STYLE.windowFill), "interaction window (frames " + w0[0] + " to " + (w0[1] - 1) + ", " + candName(sel) + ")") : null,
+    holdDrawn ? li(swBox(GAP_STYLE.holdFill), "hold phase") : null,
+    li(swDots(cols), far ? "closest to the human (dot on a curve)" : "closest frame (dot on a curve)"),
+    li(swLine(GAP_STYLE.cursor), "current frame"),
+    far ? null : li(swBars(cols), "bars under the plot, one row per robot. Flagged: " + flagText(lim || { cm: thr, src: srcWord }) + "."));
+  return h("div", { class: "wcard" }, h("h3", { text: far ? "Difference from the human's hand gap per frame (cm)" : "Hand gap per frame (cm)" }), legend, svg,
     sc.fitted ? h("div", { class: "legend", text: "The vertical axis fits the interaction window (frames " + sc.win[0] + " to " + (sc.win[1] - 1) + "); the curve above it, where the people are far apart, is cut off." }) : null,
-    far ? h("div", { class: "legend", text: "Each line: how far that robot's hand gap is from the scaled human's at each frame (absolute difference, cm). Solid: " + candidateList(sc.labels) + ". Dot: the frame closest to the human." }) : h("div", { class: "legend" }, "dashed grey: human, raw.  dotted grey: scaled human = human × " + ratio.toFixed(3) + " (" + cv.human_scaled.source + ").  Solid: " + candidateList(sc.labels) + ".  Dot: closest frame.  Rows under the plot: frames under the threshold."),
-    far ? null : h("div", { class: "legend", text: "Threshold " + fmt(thr) + " cm: " + (lim && lim.src === "your passing target" ? "your passing target (Rules, step 6)" : cv.threshold_source) + (r.min_frames && !(lim && lim.src === "your passing target") ? "; rule: under the threshold for at least " + r.min_frames + " consecutive window frames" : "") + "." }),
+    !far && r.min_frames && !(lim && lim.src === "your passing target") ? h("div", { class: "legend", text: "Stored success rule: under " + fmt(r.dist_m * 100) + " cm for at least " + r.min_frames + " consecutive window frames." }) : null,
     h("div", { class: "legend", text: "Robot and human frames are aligned by an assumption (frame 0)." }));
 }
