@@ -125,5 +125,5 @@ function renderRules() {
     h("div", { class: "dgrid" }, h("div", { class: "panel" },
       h("div", { class: "stepper" }, STEPS.map((label, i) => h("button", { class: "stp" + (r.step === i + 1 ? " on" : ""), "aria-current": r.step === i + 1 ? "step" : null, onclick: go(i + 1) }, h("span", { class: "stn", text: i + 1 }), label))),
       body,
-      h("div", { class: "nav" }, r.step > 1 ? h("button", { onclick: go(r.step - 1) }, "Back") : h("span"), r.step < 6 ? h("button", { onclick: go(r.step + 1) }, "Next: " + STEPS[r.step]) : null)), side));
+      h("div", { class: "nav" }, r.step > 1 ? h("button", { onclick: go(r.step - 1) }, "Back") : h("span"), r.step < 6 ? h("button", { onclick: go(r.step + 1) }, "Next: " + STEPS[r.step]) : h("button", { class: "primary", title: "the metrics and targets chosen here carry to the Viewer", onclick: () => { location.hash = "#viewer"; } }, "Next: open in Viewer"))), side));
 }

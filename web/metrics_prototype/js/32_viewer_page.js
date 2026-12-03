@@ -262,7 +262,8 @@ function renderViewer() {
   const t = (shownTiles(r).map(runOf).find(Boolean) || {}).t;
   const out = h("div", {}, h("h1", { text: "Viewer" }), h("p", { class: "small muted", text: "Watch one or more runs side by side, then compare their metrics. Each viewer has its own source, type, clip, retargeting method, mode and policy." }),
     setup, h("div", { class: "vlayout" }, watch, summaryPanel(r)), replayCard(r, fl),
-    t ? h("details", { class: "card" }, h("summary", { text: "Report details (from report.json)" }), headerBlock(t), checksLine(t), warningsBlock(t)) : null);
+    t ? h("details", { class: "card" }, h("summary", { text: "Report details (from report.json)" }), headerBlock(t), checksLine(t), warningsBlock(t)) : null,
+    h("div", { class: "nav" }, h("button", { onclick: () => { location.hash = "#rules"; } }, "Back"), h("button", { class: "primary", onclick: () => { location.hash = "#results"; } }, "Next: see results")));
   vsync();
   if (r.play) { last = performance.now(); raf = requestAnimationFrame(vtick); }
   return out;

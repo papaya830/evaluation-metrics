@@ -99,6 +99,7 @@ svg .na { fill: var(--muted); font-size: 12px; font-weight: 600; }
 .sq { font-weight: 600; margin: 14px 0 2px; }
 .line { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 .nav { display: flex; justify-content: space-between; margin-top: 16px; }
+.nav button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
 .mpill.pick { border: 1px solid var(--border); cursor: pointer; } .mpill.pick[aria-pressed="true"] { background: var(--focus); color: var(--bg); border-color: var(--focus); }
 table.own { width: 100%; border-collapse: collapse; } table.own td, table.own th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .dgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }

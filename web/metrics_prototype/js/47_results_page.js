@@ -125,5 +125,6 @@ function renderResults() {
     ty ? h("div", { class: "rlayout" }, h("div", { class: "wcard" }, h("h3", { text: "Metrics" }), h("p", { class: "small muted", text: on.filter((s) => all.some((x) => x.scope === s)).length + " of " + all.length + " ticked" }),
       CONFIG.bank.groups.filter(([gid]) => gid !== "physical").flatMap(([gid, title]) => [h("p", { class: "glabel", text: title }), ...all.filter((x) => x.group === gid).map((x) => h("label", { class: "xo" },
         h("input", { type: "checkbox", "aria-label": keyName(x.key), checked: on.includes(x.scope), onchange: (e) => set(x.scope, e.target.checked) }), " " + keyName(x.key)))])), h("div", { class: "wcard" }, CONFIG.bank.groups.flatMap(group)))
-      : h("p", { class: "small", text: "No retargeted robot viewer with results yet. Set one up on the Viewer page." }));
+      : h("p", { class: "small", text: "No retargeted robot viewer with results yet. Set one up on the Viewer page." }),
+    h("div", { class: "nav" }, h("button", { onclick: () => { location.hash = "#viewer"; } }, "Back"), h("span")));
 }
