@@ -10,10 +10,10 @@ function bands(head) {
 }
 // ---- focus mode: the exported gap curves as an inline-SVG line chart -------------------------------------
 const CH = { W: 640, H: 230, L: 44, R: 10, T: 14, B: 26, ROW: 10 };
-function chartScale(t) {
+function chartScale(t, thr) {
   const cv = t.curves, labels = t.columns.filter((c) => cv.candidates[c]);
   const N = Math.max(cv.human_raw.length, ...labels.map((c) => cv.candidates[c].values.length));
-  const ymax = Math.max(cv.threshold_cm, ...cv.human_raw, ...cv.human_scaled.values, ...labels.flatMap((c) => cv.candidates[c].values)) * 1.08;
+  const ymax = Math.max(thr === undefined ? cv.threshold_cm : thr, ...cv.human_raw, ...cv.human_scaled.values, ...labels.flatMap((c) => cv.candidates[c].values)) * 1.08;
   return { labels, N, ymax, plotH: CH.H - CH.T - CH.B - labels.length * CH.ROW };
 }
 const chartX = (t, f) => CH.L + (CH.W - CH.L - CH.R) * f / Math.max(1, chartScale(t).N - 1);
@@ -26,8 +26,10 @@ function runsUnder(vals, thr) {
   vals.forEach((v, i) => { if (v < thr && a === null) a = i; if ((v >= thr || i === vals.length - 1) && a !== null) { out.push([a, v < thr ? i + 1 : i]); a = null; } });
   return out;
 }
-function curveCard(t) {
-  const cv = t.curves, sc = chartScale(t), thr = cv.threshold_cm, y = (v) => CH.T + sc.plotH * (1 - v / sc.ymax), fps = cv.fps;
+// lim: {cm, src} the flag distance in use (gapLimit in 32_viewer_page.js): your passing target when you set one, else the curve's own default. The curve values are
+// precomputed (tools/export_gap_curves.py); the line, its label, the rows under the plot and the flags are drawn from those values in the page.
+function curveCard(t, lim) {
+  const cv = t.curves, thr = lim ? lim.cm : cv.threshold_cm, srcWord = !lim ? "stored rule" : lim.src === "your passing target" ? "your passing target" : /guess/.test(lim.src) ? "shipped default, a guess" : "stored rule", sc = chartScale(t, thr), y = (v) => CH.T + sc.plotH * (1 - v / sc.ymax), fps = cv.fps;
   const svg = sv("svg", { viewBox: "0 0 " + CH.W + " " + CH.H, role: "img", "aria-label": "Hand gap per frame, cm", style: "width:100%;height:auto" });
   const sel = t.columns[st.method], selWin = (cv.candidates[sel] || Object.values(cv.candidates)[0]).windows;
   selWin.forEach((w) => svg.append(sv("rect", { x: chartX(t, w[0]), y: CH.T, width: chartX(t, w[1]) - chartX(t, w[0]), height: sc.plotH, fill: "rgba(55,138,221,.18)" }, sv("title", { text: "scored window" }))));
@@ -35,8 +37,8 @@ function curveCard(t) {
   svg.append(sv("line", { class: "axis", x1: CH.L, x2: CH.W - CH.R, y1: y(0), y2: y(0) }), sv("line", { class: "axis", x1: CH.L, x2: CH.L, y1: CH.T, y2: y(0) }),
     sv("text", { class: "cand", x: CH.L - 4, y: y(0) + 3, "text-anchor": "end", text: "0" }), sv("text", { class: "cand", x: CH.L - 4, y: CH.T + 8, "text-anchor": "end", text: fmt(sc.ymax) + " cm" }),
     sv("text", { class: "cand", x: CH.L, y: y(0) + 14, text: "0 s" }), sv("text", { class: "cand", x: CH.W - CH.R, y: y(0) + 14, "text-anchor": "end", text: ((sc.N - 1) / fps).toFixed(2) + " s" }));
-  svg.append(sv("line", { x1: CH.L, x2: CH.W - CH.R, y1: y(thr), y2: y(thr), style: "stroke:var(--amber-fg);stroke-width:1.5;stroke-dasharray:2 3" }, sv("title", { text: "threshold " + fmt(thr) + " cm: " + cv.threshold_source })),
-    sv("text", { class: "cand", x: CH.W - CH.R - 2, y: y(thr) - 3, "text-anchor": "end", text: "threshold " + fmt(thr) + " cm (stored rule)" }));
+  svg.append(sv("line", { x1: CH.L, x2: CH.W - CH.R, y1: y(thr), y2: y(thr), style: "stroke:var(--amber-fg);stroke-width:1.5;stroke-dasharray:2 3" }, sv("title", { text: "threshold " + fmt(thr) + " cm: " + (lim && lim.src === "your passing target" ? "your passing target" : cv.threshold_source) })),
+    sv("text", { class: "cand", x: CH.W - CH.R - 2, y: y(thr) - 3, "text-anchor": "end", text: "threshold " + fmt(thr) + " cm (" + srcWord + ")" }));
   svg.append(poly(t, cv.human_raw, "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:6 4"), poly(t, cv.human_scaled.values, "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:1 4;stroke-linecap:round"));
   sc.labels.forEach((c, k) => {
     const cd = cv.candidates[c], col = candColor(c), vals = cd.values;
@@ -53,6 +55,6 @@ function curveCard(t) {
   const r = cv.rule || {}, ratio = cv.human_scaled.ratio;
   return h("div", { class: "wcard" }, h("h3", { text: "Hand gap per frame (cm)" }), svg,
     h("div", { class: "legend" }, "dashed grey: human, raw.  dotted grey: scaled human = human × " + ratio.toFixed(3) + " (" + cv.human_scaled.source + ").  Solid: " + candidateList(sc.labels) + ".  Dot: closest frame.  Rows under the plot: frames under the threshold."),
-    h("div", { class: "legend", text: "Threshold " + fmt(thr) + " cm: " + cv.threshold_source + (r.min_frames ? "; rule: under the threshold for at least " + r.min_frames + " consecutive window frames" : "") + "." }),
+    h("div", { class: "legend", text: "Threshold " + fmt(thr) + " cm: " + (lim && lim.src === "your passing target" ? "your passing target (Rules, step 6)" : cv.threshold_source) + (r.min_frames && !(lim && lim.src === "your passing target") ? "; rule: under the threshold for at least " + r.min_frames + " consecutive window frames" : "") + "." }),
     h("div", { class: "legend", text: "Robot and human frames are aligned by an assumption (frame 0)." }));
 }

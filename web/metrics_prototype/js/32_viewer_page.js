@@ -206,7 +206,7 @@ function replayCard(r, fl) {
     h("p", { class: "small muted", text: fl.note + (fl.worst !== null ? " Worst frame: " + fl.worst + "." : "") }),
     h("div", {}, box("Only play flagged frames", "only"), " ", box("Loop", "loop"), " ", DEMO ? box("Show hand gap on the clip", "showGap") : box("Draw a line between the two wrists", "line", "needs the video panes, which are placeholders")),
     h("div", { class: "line" }, h("div", {}, h("span", { class: "small muted", text: "Hand gap now (first robot viewer)" }), ui.gapNow)),
-    run && run.t.curves ? (st.frame = Math.round(r.frame), st.method = run.col, curveCard(run.t)) : null);   // the chart marks the viewer's method and the current frame
+    run && run.t.curves ? (st.frame = Math.round(r.frame), st.method = run.col, curveCard(run.t, gapLimit(run.t.curves, typeById(r.tiles[r.from - 1].type)))) : null);   // the chart marks the viewer's method and the current frame
 }
 
 // ---- the metrics summary ----------------------------------------------------------------------------------------------------------
