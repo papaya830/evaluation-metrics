@@ -162,3 +162,23 @@ def test_the_viewer_says_which_metric_fails_where_and_by_how_much(tmp_path):
     assert "hard limit 30 cm" in txt                                                                    # its own line on the chart, and in the legend
     bad = _page_run(tmp_path, rep, {"actions": [*TO_LINES, {"change": "Metric", "target": {"value": GAP}}, {"input": "Value", "value": "20"}, {"input": "Hard limit", "value": "10"}, {"button": "Add line"}, {"hash": "#viewer"}]}, curves=[curves])
     assert "The hard limit must be at least the target" in bad["snaps"][-2]["rootText"] and "Fails:" not in bad["snaps"][-1]["rootText"]   # refused, so nothing fails
+
+
+@needs_node
+def test_results_lists_each_target_with_state_value_limit_and_a_worst_frame_link(tmp_path):
+    import test_metrics_page as M
+    import test_summary
+    from test_apply import _page_run
+    from test_viewer_page import TO_LINES
+    p, clips = M._syn_report(tmp_path)
+    site = tmp_path / "site"
+    curves = M.X.export(p, out=site / "gaps", load=M._loader(clips), site=site, echo=lambda s: None)
+    rep = tmp_path / "rep" / "report.json"
+    rep.parent.mkdir()
+    full = [test_summary._run("gmr", 0.294, 10.2, 14.3), test_summary._run("omni", 0.154, 0.0, 0.0665)]
+    for r in full:
+        r["result"]["scenario"]["windows"] = [M.WIN]
+    rep.write_text(json.dumps(full))
+    acts = [*TO_LINES, {"change": "Metric", "target": {"value": GAP}}, {"input": "Value", "value": "20"}, {"input": "Hard limit", "value": "30"}, {"button": "Add line"}, {"hash": "#results"}]
+    txt = _page_run(tmp_path, rep, {"actions": acts}, curves=[curves])["snaps"][-1]["rootText"]
+    assert "Your passing targets" in txt and "1 fail" in txt and "fails past 30 cm" in txt and "Fails" in txt and "Open at frame 20" in txt

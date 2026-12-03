@@ -112,6 +112,28 @@ function viewerCard(tl, i) {
     h("p", { class: "small", text: [tl.src, (typeById(tl.type) || { name: tl.type }).name, "clip " + tl.clip].join(" · ") }),
     h("p", { class: "small muted", text: robot ? "Policy: " + policyName(tl.policy) : "Not scored: the reference has no bars." }));
 }
+// Your passing targets, one row per target and one cell per robot viewer: the state as colour AND text, the value, the target, the hard limit if set, and for a per-frame metric the worst frame
+// with a button that opens the Viewer at that frame. A summary line above counts the states per viewer.
+function targetsCard(ty, robots) {
+  const doc = linesDoc(ty), live = robots.filter((x) => x.run);
+  if (!doc.rules.length || !live.length) return null;
+  const rows0 = RulesCore.metricRows(live[0].run.t);
+  const results = live.map((x) => ({ x, res: RulesCore.evaluate(doc, ty.id === x.run.t.header.scenario ? x.run.t : { ...x.run.t, header: { ...x.run.t.header, scenario: ty.id } }) }));
+  const count = ({ x, res }, s) => res.rows.filter((r) => r.cells[x.run.col].status === s).length;
+  const line = results.map((q) => candName(q.x.tl.method) + " (Viewer " + (q.x.i + 1) + "): " + count(q, "fails") + " fail, " + count(q, "not met") + " do not meet target, " + count(q, "met") + " meet target").join("  ·  ");
+  const style = "grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr)" + " minmax(0,1.5fr)".repeat(live.length);
+  const open = (f) => () => { vw().frame = f; location.hash = "#viewer"; };
+  return h("div", { class: "wcard" }, h("h2", { text: "Your passing targets" }),
+    h("p", { role: "status", class: "mono", text: line }),
+    h("div", { class: "grid small muted", style }, h("span", { text: "Metric" }), h("span", { text: "Target" }), h("span", { text: "Hard limit" }), ...live.map((x) => h("span", { text: candName(x.tl.method) + " (Viewer " + (x.i + 1) + ")" }))),
+    doc.rules.map((rule, k) => { const m = rows0[rule.metric];
+      return h("div", { class: "grid row", style }, h("span", { text: m ? displayName(m) : rule.metric }),
+        h("span", { text: RulesCore.WORDS[rule.must_be] + " " + fmt(rule.value.value) + (rule.value.unit ? " " + rule.value.unit : "") }),
+        h("span", { text: rule.hard_limit ? "fails past " + fmt(rule.hard_limit.value) + " " + rule.hard_limit.unit : "none" }),
+        ...results.map(({ x, res }) => { const c = res.rows[k].cells[x.run.col], u = rule.value.unit ? " " + rule.value.unit : "";
+          return h("span", {}, statusChip(c), " ", c.status === "not evaluated" ? null : h("span", { class: "mono", text: fmt(c.value) + u }),
+            c.worst_frame !== undefined ? h("div", { class: "small" }, "worst " + fmt(c.worst_value) + u + " at frame " + c.worst_frame + " ", h("button", { class: "small", onclick: open(c.worst_frame), "aria-label": "Open the Viewer at frame " + c.worst_frame + " (" + candName(x.tl.method) + ", " + (m ? displayName(m) : rule.metric) + ")" }, "Open at frame " + c.worst_frame)) : null); })); }));
+}
 function renderResults() {
   const r = rs(), robots = robotRuns(), first = robots.find((x) => x.run), ty = first && typeById(first.tl.type);
   const all = ty ? CONFIG.bank.metrics.filter((m) => inScope(ty.doc, m)) : [], on = r.on || (ty ? tickedFor(ty) : []);
@@ -128,6 +150,7 @@ function renderResults() {
     clipSwitch(), h("button", { "aria-expanded": String(r.open), onclick: () => { r.open = !r.open; r.msg = ""; render(); } }, "Export")),
     r.open && ty ? exportPanel(m) : null,
     h("h2", { text: "What each viewer is showing" }), h("div", { class: "vgrid" }, shownTiles(vw()).map((tl, i) => (tl.kind ? viewerCard(tl, i) : null)).filter(Boolean)),
+    ty ? targetsCard(ty, robots) : null,
     ty ? h("div", { class: "rlayout" }, h("div", { class: "wcard" }, h("h3", { text: "Metrics" }), h("p", { class: "small muted", text: on.filter((s) => all.some((x) => x.scope === s)).length + " of " + all.length + " ticked" }),
       CONFIG.bank.groups.filter(([gid]) => gid !== "physical").flatMap(([gid, title]) => [h("p", { class: "glabel", text: title }), ...all.filter((x) => x.group === gid).map((x) => h("label", { class: "xo" },
         h("input", { type: "checkbox", "aria-label": keyName(x.key), checked: on.includes(x.scope), onchange: (e) => set(x.scope, e.target.checked) }), " " + keyName(x.key)))])), h("div", { class: "wcard" }, CONFIG.bank.groups.flatMap(group)))
