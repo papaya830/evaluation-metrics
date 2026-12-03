@@ -89,6 +89,12 @@ function replayOptions(r) {
   return out.length ? out : cfg;
 }
 const replaySpec = (r) => replayOptions(r).find((x) => x.id === r.replay) || { id: r.replay, perFrame: false };
+// Switch the clip: the scenarios that have a report (handshake clip 377, hug clip 1137 in the demo). The choice is the page-wide type, so Rules, the Viewer and Results follow it.
+function clipSwitch() {
+  const opts = DATA.library.types.filter((ty) => ty.doc && shown().some((t) => t.header.scenario === baseOf(ty))).flatMap((ty) => ty.clips.map((c) => [ty.id, ty.name + " · clip " + c.clip, c.clip]));
+  return h("div", { class: "fld" }, h("label", { text: "Clip" }), h("select", { "aria-label": "Switch clip", onchange: (e) => { const o = opts.find((x) => x[0] === e.target.value); st.type = o[0]; st.clip = o[2]; st.vw = null; st.rs = null; render(); } },
+    opts.map(([id, txt]) => h("option", { value: id, selected: id === st.type }, txt))));
+}
 function flagsOf(r) {
   const run = runOf(r.tiles[r.from - 1] || {}), spec = replaySpec(r);
   if (!spec.perFrame) return { flags: [], worst: null, note: "The loaded data has no per-frame values for this metric yet." };
@@ -191,7 +197,7 @@ function replayCard(r, fl) {
   ui.gapNow = h("p", { class: "mono", text: gapNow(r, Math.round(r.frame)) });
   const box = (label, k, off) => h("label", { class: "small" }, h("input", { type: "checkbox", checked: r[k], disabled: !!off, title: off || null, onchange: (e) => { r[k] = e.target.checked; vsync(); } }), " " + label);
   const run = runOf(r.tiles[r.from - 1] || {});
-  return h("div", { class: "wcard" }, h("h2", { text: "2 · Replay one metric" }), h("div", { class: "line" },
+  return h("div", { class: "wcard" }, h("h2", { text: "2 · Replay one metric" }), h("div", { class: "line" }, clipSwitch(),
     h("div", { class: "fld" }, h("label", { text: "Show me where" }), h("select", { "aria-label": "Show me where", onchange: (e) => { r.replay = e.target.value; render(); } },
       replayOptions(r).map((x) => h("option", { value: x.id, selected: x.id === r.replay }, x.label + (x.perFrame ? "" : " (no per-frame values)"))))),
     h("div", { class: "fld" }, h("label", { text: "Jump using the flags of" }), h("select", { "aria-label": "Jump using the flags of", disabled: !robots.length, onchange: (e) => { r.from = Number(e.target.value); render(); } },
