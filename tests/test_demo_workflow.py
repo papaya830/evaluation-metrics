@@ -37,3 +37,11 @@ def test_your_metrics_sits_below_the_metric_bank_and_its_step_is_skipped(tmp_pat
     assert "Which metrics to measure" in last["rootText"] and "Your metrics (optional)" in last["rootText"]       # both on one page, the second below the first
     labels = [b[0] for b in last["buttons"]]
     assert "Next: Pass/fail lines" in labels and not any(l.endswith("Your metrics") for l in labels)              # the old step is out of the stepper and of Next
+
+
+@needs_node
+def test_a_metric_without_per_frame_values_gets_no_curve_and_no_jump_buttons(tmp_path, page_report):
+    res = _page_run(tmp_path, page_report, {"actions": [{"hash": "#viewer"}, {"change": "Show me where", "target": {"value": "overlap"}}]})
+    last = res["snaps"][-1]
+    assert "No per-frame values for this metric in the demo." in last["rootText"]
+    assert ["Jump to worst frame", True] in last["buttons"] and ["Jump to best frame", True] in last["buttons"]       # disabled, never the hand-gap curve under another name
