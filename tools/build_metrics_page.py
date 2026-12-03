@@ -1,37 +1,36 @@
 """Build the local metrics prototype page from report.json files.
 
 Read-only on the inputs: it reuses `evalkit.summary` (the same data as `evalkit summary --json`), embeds the result as a
-JS object in web/metrics_prototype/index.html and writes <out>/index.html. No server, no network: the page opens from file://.
+JS object in data.js and writes a folder: <out>/{index.html, css/, js/, config.js, data.js}. No server, no network: the page opens from file://.
 Usage: python tools/build_metrics_page.py results/377/report.json [more report.json ...] [--out site/metrics_prototype_377]
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import yaml  # noqa: E402
-
 from evalkit import summary as S  # noqa: E402
 
 TEMPLATE = ROOT / "web" / "metrics_prototype" / "index.html"
-TOKEN = "/*__METRICS_DATA__*/null"
+SRC = TEMPLATE.parent                                          # index.html, css/page.css, js/*.js, config/*.json
+CONFIG_FILES = ("theme", "tabs", "metrics", "viewer")                    # SRC/config/<name>.json -> window.EM_CONFIG.<name> in config.js
+RULES_CORE = ROOT / "evalkit" / "web" / "rules_core.js"     # validate / evaluate / read / write the rules file in the page
+PRESETS_DIR = ROOT / "web" / "presets"                      # one rules file v1 (JSON) per interaction type; every source is guess
+CORE = ROOT / "evalkit" / "web" / "builder_core.js"          # the scenario builder's own JS: YAML and sentence for the file:// download
+SPEC = ROOT / "evalkit" / "scenarios" / "builder_spec.json"
 DEFAULT_PARENT = ROOT / "site"          # gitignored
 
 
-def known_clips() -> list:
-    cfg = yaml.safe_load((ROOT / "configs" / "clips.yaml").read_text()) or {}
-    return [str(c) for c in (cfg.get("clips") or {})]
-
-
-def page_data(report_paths) -> dict:
-    tables = S.build(S.read_records(report_paths))
-    ids = [t["clip_id"] for t in tables]
-    return {"tables": tables, "clips": ids + [c for c in known_clips() if c not in ids]}
+from evalkit.data_sources import data_sources  # noqa: E402
+from evalkit.library import library_data  # noqa: E402
+from evalkit.viewer_options import viewer_options  # noqa: E402
+from evalkit.page_data import page_data, report_fields, web_labels  # noqa: E402,F401  (shared with POST /api/apply)
 
 
 def embed(data) -> str:
@@ -44,30 +43,54 @@ def default_out(report_paths) -> Path:
     return DEFAULT_PARENT / f"metrics_prototype_{ids}"
 
 
-def build_page(report_paths, out, template=TEMPLATE) -> Path:
+def build_page(report_paths, out, template=TEMPLATE, curves=()) -> Path:
     out = Path(out)
     if out.exists():
         raise FileExistsError(f"refusing to overwrite {out}")
     for p in report_paths:
         if out.resolve() == Path(p).resolve().parent or Path(p).resolve().parent in out.resolve().parents:
             raise ValueError(f"refusing to write next to or under the folder of {p}")
-    html = Path(template).read_text(encoding="utf-8")
-    if html.count(TOKEN) != 1:
-        raise ValueError(f"template must contain {TOKEN} exactly once")
-    page = html.replace(TOKEN, embed(page_data(report_paths)))
+    src = Path(template).parent
+    files = {"index.html": Path(template).read_text(encoding="utf-8"), "css/page.css": (src / "css" / "page.css").read_text(encoding="utf-8")}
+    files.update({f"js/{p.name}": p.read_text(encoding="utf-8") for p in sorted((src / "js").glob("*.js"))})
+    for name, path in (("js/05_builder.js", CORE), ("js/10_rules.js", RULES_CORE)):   # single source stays in evalkit/web/
+        if name in files:
+            raise ValueError(f"{name} is copied from {path}; remove it from {src / 'js'}")
+        files[name] = path.read_text(encoding="utf-8")
+    for ref in re.findall(r'(?:src|href)="([^"]+)"', files["index.html"]):
+        if ref not in files and ref not in ("config.js", "data.js"):
+            raise ValueError(f"index.html refers to {ref}, which is not in the template folder")
+    data = {**page_data(report_paths), "library": library_data(), "viewer": viewer_options(), "sources": data_sources(), "reports": S.read_records(report_paths)}
+    for cp in curves:
+        cv = json.loads(Path(cp).read_text(encoding="utf-8"))
+        t = next((x for x in data["tables"] if x["clip_id"] == str(cv.get("clip_id"))), None)
+        if t is None:
+            raise ValueError(f"{cp}: no report for clip {cv.get('clip_id')}")
+        t["curves"] = cv
+    cfg = {n: json.loads((src / "config" / f"{n}.json").read_text(encoding="utf-8")) for n in CONFIG_FILES}
+    files["config.js"] = '"use strict";\nwindow.EM_CONFIG = ' + embed(cfg) + ";\n"
+    presets = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted(PRESETS_DIR.glob("*.json"))}
+    files["data.js"] = ('"use strict";\nwindow.EM_DATA = {};\nwindow.EM_DATA.data = ' + embed(data) + ";\nwindow.EM_DATA.spec = "
+                        + embed(json.loads(SPEC.read_text(encoding="utf-8"))) + ";\nwindow.EM_DATA.presets = " + embed(presets) + ";\n")
+    for ref in re.findall(r'<script defer src="([^"]+)"', files["index.html"]):
+        if ref not in files:
+            raise ValueError(f"index.html loads {ref}, which was not built")
     out.mkdir(parents=True)
-    with open(out / "index.html", "x", encoding="utf-8") as fh:
-        fh.write(page)
+    for name, text in files.items():
+        (out / name).parent.mkdir(exist_ok=True)
+        with open(out / name, "x", encoding="utf-8") as fh:
+            fh.write(text)
     return out / "index.html"
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("reports", nargs="+", help="report.json file(s); only read")
+    ap.add_argument("--curves", action="append", default=[], help="gap_curves.json from tools/export_gap_curves.py (only read; repeatable)")
     ap.add_argument("--out", help="new folder to create (default: site/metrics_prototype_<clips>); an existing folder is refused")
     a = ap.parse_args(argv)
     try:
-        path = build_page(a.reports, a.out or default_out(a.reports))
+        path = build_page(a.reports, a.out or default_out(a.reports), curves=a.curves)
     except (OSError, ValueError) as e:
         raise SystemExit(f"build_metrics_page: {e}")
     print(f"wrote {path}\nopen it from file:// in a browser (no server needed)")

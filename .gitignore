@@ -39,6 +39,12 @@ charts/
 
 # Recordings, viewer databases, model folders and retarget outputs
 *.sqlite3
+
+# Your own interaction types (Library page): local to this machine
+configs/user/
 *.mp4
 **/smplx*/
 **/hs_out/
+
+# Overnight status notes (local)
+scratch_notes/

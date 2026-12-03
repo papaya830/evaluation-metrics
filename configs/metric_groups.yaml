@@ -38,3 +38,19 @@ labels:
   penetration duration tol 1cm: below floor 1cm
   foot sliding holosoma style: sliding holosoma
   foot sliding holosoma style max speed: sliding max holosoma
+# Plain names for the web page only (registry key -> label), the wording of the mockups. summary.py does not read this section.
+# GUESS: the three hug names (wrist_in_torso_share, *_min4_hug) and Contact F1 are my wording, not from the mockups.
+web_labels:
+  awd: Average workspace distance
+  hand_gap: Hand gap
+  hand_gap_wrist_rr_handshake: Hand gap
+  hand_gap_wrist_min4_hug: Wrist gap to partner's body
+  hand_gap_handbody_min4_hug: Hand gap to partner's body
+  wrist_in_torso_share: Wrist inside the other body
+  contact_preservation: Contact preserved
+  contact_prf1: Contact F1
+  sphere_inter_robot_penetration: Robot overlap
+  foot_penetration_max_depth: Sole below floor
+  foot_skating_duration: Foot skating
+  jerk: Jerk
+  jpe: Joint position error

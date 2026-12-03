@@ -1,0 +1,58 @@
+"use strict";
+// ---- viewer ----------------------------------------------------------------------------------------
+function bands(head) {
+  const T = head.n_frames / head.fps, s = h("div", { class: "strip", role: "img", "aria-label": "Scored window and hold" });
+  for (const w of head.windows) {
+    s.append(h("div", { class: "win", title: "scored window", style: "left:" + (100 * w.start_s / T) + "%;width:" + (100 * (w.end_s - w.start_s) / T) + "%" }));
+    if (w.hold_start_s != null) s.append(h("div", { class: "hold", title: "hold", style: "left:" + (100 * w.hold_start_s / T) + "%;width:" + (100 * (w.hold_end_s - w.hold_start_s) / T) + "%" }));
+  }
+  return s;
+}
+// ---- focus mode: the exported gap curves as an inline-SVG line chart -------------------------------------
+const CH = { W: 640, H: 230, L: 44, R: 10, T: 14, B: 26, ROW: 10 };
+function chartScale(t) {
+  const cv = t.curves, labels = t.columns.filter((c) => cv.candidates[c]);
+  const N = Math.max(cv.human_raw.length, ...labels.map((c) => cv.candidates[c].values.length));
+  const ymax = Math.max(cv.threshold_cm, ...cv.human_raw, ...cv.human_scaled.values, ...labels.flatMap((c) => cv.candidates[c].values)) * 1.08;
+  return { labels, N, ymax, plotH: CH.H - CH.T - CH.B - labels.length * CH.ROW };
+}
+const chartX = (t, f) => CH.L + (CH.W - CH.L - CH.R) * f / Math.max(1, chartScale(t).N - 1);
+function poly(t, vals, style) {
+  const sc = chartScale(t), pts = vals.map((v, i) => chartX(t, i).toFixed(1) + "," + (CH.T + sc.plotH * (1 - v / sc.ymax)).toFixed(1)).join(" ");
+  return sv("polyline", { points: pts, fill: "none", style });
+}
+function runsUnder(vals, thr) {
+  const out = []; let a = null;
+  vals.forEach((v, i) => { if (v < thr && a === null) a = i; if ((v >= thr || i === vals.length - 1) && a !== null) { out.push([a, v < thr ? i + 1 : i]); a = null; } });
+  return out;
+}
+function curveCard(t) {
+  const cv = t.curves, sc = chartScale(t), thr = cv.threshold_cm, y = (v) => CH.T + sc.plotH * (1 - v / sc.ymax), fps = cv.fps;
+  const svg = sv("svg", { viewBox: "0 0 " + CH.W + " " + CH.H, role: "img", "aria-label": "Hand gap per frame, cm", style: "width:100%;height:auto" });
+  const sel = t.columns[st.method], selWin = (cv.candidates[sel] || Object.values(cv.candidates)[0]).windows;
+  selWin.forEach((w) => svg.append(sv("rect", { x: chartX(t, w[0]), y: CH.T, width: chartX(t, w[1]) - chartX(t, w[0]), height: sc.plotH, fill: "rgba(55,138,221,.18)" }, sv("title", { text: "scored window" }))));
+  t.header.windows.forEach((w) => { if (w.hold_start_s != null) svg.append(sv("rect", { x: chartX(t, w.hold_start_s * fps), y: CH.T, width: chartX(t, w.hold_end_s * fps) - chartX(t, w.hold_start_s * fps), height: sc.plotH, fill: "rgba(216,90,48,.2)" }, sv("title", { text: "hold" }))); });
+  svg.append(sv("line", { class: "axis", x1: CH.L, x2: CH.W - CH.R, y1: y(0), y2: y(0) }), sv("line", { class: "axis", x1: CH.L, x2: CH.L, y1: CH.T, y2: y(0) }),
+    sv("text", { class: "cand", x: CH.L - 4, y: y(0) + 3, "text-anchor": "end", text: "0" }), sv("text", { class: "cand", x: CH.L - 4, y: CH.T + 8, "text-anchor": "end", text: fmt(sc.ymax) + " cm" }),
+    sv("text", { class: "cand", x: CH.L, y: y(0) + 14, text: "0 s" }), sv("text", { class: "cand", x: CH.W - CH.R, y: y(0) + 14, "text-anchor": "end", text: ((sc.N - 1) / fps).toFixed(2) + " s" }));
+  svg.append(sv("line", { x1: CH.L, x2: CH.W - CH.R, y1: y(thr), y2: y(thr), style: "stroke:var(--amber-fg);stroke-width:1.5;stroke-dasharray:2 3" }, sv("title", { text: "threshold " + fmt(thr) + " cm: " + cv.threshold_source })),
+    sv("text", { class: "cand", x: CH.W - CH.R - 2, y: y(thr) - 3, "text-anchor": "end", text: "threshold " + fmt(thr) + " cm (stored rule)" }));
+  svg.append(poly(t, cv.human_raw, "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:6 4"), poly(t, cv.human_scaled.values, "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:1 4;stroke-linecap:round"));
+  sc.labels.forEach((c, k) => {
+    const cd = cv.candidates[c], col = candColor(c), vals = cd.values;
+    svg.append(poly(t, vals, "stroke:" + col + ";stroke-width:2" + (c === sel ? "" : ";opacity:.6")));
+    let best = null;
+    cd.windows.forEach((w) => { for (let i = w[0]; i < Math.min(w[1], vals.length); i++) { if (best === null || vals[i] < vals[best]) best = i; } });
+    if (best !== null) svg.append(sv("circle", { cx: chartX(t, best), cy: y(vals[best]), r: 4, fill: col, stroke: "var(--card)", "stroke-width": 1.5 }, sv("title", { text: candName(c) + " closest frame " + best + ": " + String(vals[best]) + " cm" })));
+    const ry = CH.T + sc.plotH + 6 + k * CH.ROW;     // this candidate's own row: frames under the threshold are shaded
+    svg.append(sv("text", { class: "cand", x: CH.L - 4, y: ry + 8, "text-anchor": "end", text: candName(c).slice(0, 6) }));
+    runsUnder(vals, thr).forEach(([a, b]) => svg.append(sv("rect", { x: chartX(t, a), y: ry, width: Math.max(1.5, chartX(t, b) - chartX(t, a)), height: CH.ROW - 3, fill: col }, sv("title", { text: candName(c) + " under the threshold, frames " + a + " to " + (b - 1) }))));
+  });
+  ui.chartHead = sv("line", { x1: chartX(t, st.frame), x2: chartX(t, st.frame), y1: CH.T, y2: CH.T + sc.plotH, style: "stroke:var(--fg);stroke-width:1.5" });
+  svg.append(ui.chartHead);
+  const r = cv.rule || {}, ratio = cv.human_scaled.ratio;
+  return h("div", { class: "wcard" }, h("h3", { text: "Hand gap per frame (cm)" }), svg,
+    h("div", { class: "legend" }, "dashed grey: human, raw.  dotted grey: scaled human = human × " + ratio.toFixed(3) + " (" + cv.human_scaled.source + ").  Solid: " + candidateList(sc.labels) + ".  Dot: closest frame.  Rows under the plot: frames under the threshold."),
+    h("div", { class: "legend", text: "Threshold " + fmt(thr) + " cm: " + cv.threshold_source + (r.min_frames ? "; rule: under the threshold for at least " + r.min_frames + " consecutive window frames" : "") + "." }),
+    h("div", { class: "legend", text: "Robot and human frames are aligned by an assumption (frame 0)." }));
+}
