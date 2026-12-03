@@ -46,8 +46,10 @@ def test_header_and_success_rows(report):
     assert "robot / human height 0.73 (estimated from this clip)" in t
     assert "2.27 to 4.67 s (72 frames)   hold 2.73 to 4.20 s   cut off by clip end" in t
     assert t.count("untuned stub") == 1                       # reused warning text, shown once
-    row = next(l for l in t.splitlines() if l.strip().startswith("success task"))
-    assert row.split()[2:] == ["miss", "pass"]
+    lines = t.splitlines()
+    row = next(l for l in lines if l.strip().startswith("built-in v1 rule (guessed thresholds)"))
+    assert row.split()[-2:] == ["miss", "pass"] and "success task" not in t
+    assert lines.index(next(l for l in lines if l.startswith("Built-in rule"))) > lines.index(next(l for l in lines if l.startswith("Motion quality")))   # own heading, last, not the headline
     assert max(len(l) for l in t.splitlines()) <= S.WIDTH
 
 

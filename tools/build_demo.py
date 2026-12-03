@@ -1,0 +1,48 @@
+"""Build the demo folder (handshake clip 377, hug clip 1137): the v1 page + replay frames + the menu of configs/demo.yaml.
+
+Read-only on the inputs. Writes a NEW folder: <out>/{index.html, js/, css/, config.js, data.js, demo.js, frames/<clip>/<run>/NNNN.jpg}.
+Opens from file:// and from `evalkit serve`. Needs the frames of tools/render_demo_frames.py and the gap curves of tools/export_gap_curves.py.
+Usage: python tools/build_demo.py --frames site/demo_frames --curves site/demo_gap_377b/gap_curves.json --curves site/demo_gap_1137/gap_curves.json --out site/demo
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import build_metrics_page as B  # noqa: E402
+
+MANIFEST = ROOT / "configs" / "demo.yaml"
+FOOTER = "Demo build: handshake and hug, baked data"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--frames", required=True)
+    ap.add_argument("--curves", action="append", default=[])
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    cfg = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
+    out = Path(a.out)
+    B.build_page([ROOT / c["report"] for c in cfg["clips"].values()], out, curves=a.curves)
+    index = json.loads((Path(a.frames) / "frames.json").read_text())
+    for c in cfg["clips"].values():
+        for run in index[c["clip"]]:
+            shutil.copytree(Path(a.frames) / c["clip"] / run, out / "frames" / c["clip"] / run)
+    overlay = json.loads((Path(a.frames) / "overlay.json").read_text())      # 2D wrist positions per frame (tools/render_demo_frames.py)
+    demo = {**{k: cfg[k] for k in ("clips", "source", "viewer", "hold_frames", "success_cm", "lines", "not_in_demo")}, "frames": index, "overlay": overlay, "footer": FOOTER}
+    (out / "demo.js").write_text('"use strict";\nwindow.EM_DEMO = ' + B.embed(demo) + ";\n" + (ROOT / "web" / "demo_page.js").read_text(encoding="utf-8"), encoding="utf-8")
+    html = (out / "index.html").read_text(encoding="utf-8").replace('<script defer src="data.js"></script>', '<script defer src="data.js"></script>\n<script defer src="demo.js"></script>')
+    (out / "index.html").write_text(html, encoding="utf-8")
+    print(f"wrote {out / 'index.html'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

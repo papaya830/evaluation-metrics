@@ -23,6 +23,8 @@ NAME_W = 46
 VAL_W = 8
 BAR_W = 12
 PRIMARY_PROFILE = "anatomical"
+BUILTIN_TITLE = "Built-in rule (not yours)"
+BUILTIN_ROW = "built-in v1 rule (guessed thresholds)"
 GROUPS_PATH = Path(__file__).resolve().parents[1] / "configs" / "metric_groups.yaml"
 GROUP_ORDER = ("success", "matches_human", "contact_cost", "motion_quality", "physical", "other")
 _ANSI = {"bold": "1", "dim": "2", "green": "32", "yellow": "33"}
@@ -230,14 +232,17 @@ def render(table, st: Style, verbose: bool = False) -> str:
         L.append(f"{lab('window')}{w['start_s']:.2f} to {w['end_s']:.2f} s ({w['frames']} frames){hold}{cut}")
     L += _warning_lines(h["warnings"], len(cols), verbose)
     used = {}
-    for grp in table["groups"]:
-        pad = (" " * (NAME_W - len(grp["title"])) + "".join(f"{c[:cw - 1]:<{cw}}" for c in cols)) if grp["group"] == "success" else ""
-        L += ["", st.paint(grp["title"], "bold") + pad]
+    # the built-in success row is not a headline: it comes last under its own heading (the user's rules are the verdict)
+    ordered = [g for g in table["groups"] if g["group"] != "success"] + [g for g in table["groups"] if g["group"] == "success"]
+    for gi, grp in enumerate(ordered):
+        title = BUILTIN_TITLE if grp["group"] == "success" else grp["title"]
+        pad = (" " * (NAME_W - len(title)) + "".join(f"{c[:cw - 1]:<{cw}}" for c in cols)) if gi == 0 or grp["group"] == "success" else ""
+        L += ["", st.paint(title, "bold") + pad]
         for row in grp["rows"]:
             vals = [c["value"] for c in row["cells"] if c["value"] is not None]
             vmax = max((abs(v) for v in vals), default=0)
             if grp["group"] == "success":
-                title, texts = "success task", []
+                title, texts = BUILTIN_ROW, []
                 for c in row["cells"]:
                     texts.append("n/a" if c["value"] is None else ("pass" if c["value"] else "miss"))
                 line = f"  {title:<{NAME_W - 2}}" + "".join(f"{t:<{cw}}" for t in texts)
@@ -267,12 +272,23 @@ def render(table, st: Style, verbose: bool = False) -> str:
     return "\n".join(l.rstrip() for l in L)
 
 
-def summary_text(records, st: Style, groups=None, verbose: bool = False) -> str:
-    return "\n\n".join(render(t, st, verbose) for t in build(records, groups=groups))
+def summary_text(records, st: Style, groups=None, verbose: bool = False, rules=None) -> str:
+    """`rules` is a validated rules document (evalkit.rules); its table is appended after the clip tables."""
+    tables = build(records, groups=groups)
+    out = "\n\n".join(render(t, st, verbose) for t in tables)
+    if rules is not None:
+        from . import rules as R
+        skipped = [{"clip_id": t["clip_id"], "scenario": (t["header"] or {}).get("scenario")} for t in tables if (t["header"] or {}).get("scenario") != rules["interaction_type"]]
+        out += "\n\n" + R.render(rules, R.evaluate_all(rules, tables), skipped)
+    return out
 
 
-def summary_json(records, groups=None) -> str:
-    return json.dumps(build(records, groups=groups), indent=2, allow_nan=False)
+def summary_json(records, groups=None, rules=None) -> str:
+    tables = build(records, groups=groups)
+    if rules is None:
+        return json.dumps(tables, indent=2, allow_nan=False)
+    from . import rules as R
+    return json.dumps({"tables": tables, "rules": rules, "results": R.evaluate_all(rules, tables)}, indent=2, allow_nan=False)
 
 
 # ---- check-scenarios pretty view ---------------------------------------------------------------------------------
