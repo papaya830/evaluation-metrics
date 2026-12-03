@@ -24,7 +24,7 @@ function stepMetrics(ty, r, t, live) {
 // ---- step 5: bring your own metrics ---------------------------------------------------------------------------------------------------
 const LEVEL = { matched: ["met", "matched"], confirm: ["guess", "please confirm"], needs: ["notmet", "needs you"] };
 function stepOwn(ty, r, t, live) {
-  if (DEMO) return card(5, "Bring your own metrics", "Not in this demo: it needs a metrics file of your own. The metric bank in step 4 is the menu.");
+  if (DEMO) return card(null, "Your metrics (optional)", "Not in this demo: it needs a metrics file of your own. The metric bank in step 4 is the menu.");
   const mine = CONFIG.bank.metrics.filter((m) => inScope(r.base, m)), words = (m) => [m.key, m.scope, keyName(m.key), ...m.aliases];
   const load = (text) => {
     const p = parseOwn(text);
@@ -40,7 +40,7 @@ function stepOwn(ty, r, t, live) {
   const rows = r.own.map((m) => h("tr", {}, h("td", { class: "mono", text: m.name }), h("td", {}, h("select", { "aria-label": "Match for " + m.name, onchange: (e) => { m.maps_to = e.target.value; m.confirmed = false; } },
       h("option", { value: "own", selected: m.maps_to === "own" }, "Keep as my own metric"), mine.map((x) => h("option", { value: x.scope, selected: m.maps_to === x.scope }, keyName(x.key))))),
     h("td", {}, st_chip(...LEVEL[m.confirmed ? "matched" : m.level]))));
-  return card(5, "Bring your own metrics", "Have your own metric definitions? Upload them and we match them to ours. Optional.",
+  return card(null, "Your metrics (optional)", "Have your own metric definitions? Upload them and we match them to ours. Optional.",
     h("div", { class: "fld" }, h("label", { text: "Metrics file (JSON or YAML)" }), picker, h("button", { onclick: () => download("metrics_file_format.yaml", OWN_TEMPLATE) }, "Download our format")),
     r.ownErr && r.ownErr.length ? h("ul", { class: "errs", role: "alert" }, r.ownErr.map((e) => h("li", { text: e }))) : null,
     r.own.length ? h("div", {}, h("p", { class: "glabel", text: "We matched your names. Please check them." }),

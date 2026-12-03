@@ -117,13 +117,15 @@ function renderRules() {
   const r = rl(), ty = typeById(r.type), t = rlTable(ty, r), fns = [];
   const live = () => fns.forEach((f) => f());
   live.add = (f) => { fns.push(f); f(); };
-  const step = [stepApplies, stepWhen, stepHolds, stepMetrics, stepOwn, stepLines][r.step - 1];
+  const withOwn = (a, b) => (...x) => h("div", {}, a(...x), b(...x));   // step 4 shows "Your metrics (optional)" below the metric bank
+  const step = [stepApplies, stepWhen, stepHolds, withOwn(stepMetrics, stepOwn), stepOwn, stepLines][r.step - 1];
+  const nextVisible = (from, d) => { let n = from + d; while (HIDDEN_STEPS.includes(n)) n += d; return n; };
   const go = (n) => () => { r.step = n; render(); };
   const body = step(ty, r, t, live), side = h("div", { class: "panel" }, previewCard(ty, r), fileCard(ty, r, live));
   return h("div", {}, h("h1", { text: "Rules" }),
     h("p", { class: "small muted", text: "Say what the interaction is, which metrics to measure, and what counts as success. The tool measures; the pass/fail lines are yours. This page writes the scenario file for you." }),
     h("div", { class: "dgrid" }, h("div", { class: "panel" },
-      h("div", { class: "stepper" }, STEPS.map((label, i) => h("button", { class: "stp" + (r.step === i + 1 ? " on" : ""), "aria-current": r.step === i + 1 ? "step" : null, onclick: go(i + 1) }, h("span", { class: "stn", text: i + 1 }), label))),
+      h("div", { class: "stepper" }, STEPS.map((label, i) => ({ label, n: i + 1 })).filter((x) => !HIDDEN_STEPS.includes(x.n)).map((x, k) => h("button", { class: "stp" + (r.step === x.n ? " on" : ""), "aria-current": r.step === x.n ? "step" : null, onclick: go(x.n) }, h("span", { class: "stn", text: k + 1 }), x.label))),
       body,
-      h("div", { class: "nav" }, r.step > 1 ? h("button", { onclick: go(r.step - 1) }, "Back") : h("span"), r.step < 6 ? h("button", { onclick: go(r.step + 1) }, "Next: " + STEPS[r.step]) : h("button", { class: "primary", title: "the metrics and targets chosen here carry to the Viewer", onclick: () => { location.hash = "#viewer"; } }, "Next: open in Viewer"))), side));
+      h("div", { class: "nav" }, r.step > 1 ? h("button", { onclick: go(nextVisible(r.step, -1)) }, "Back") : h("span"), r.step < 6 ? h("button", { onclick: go(nextVisible(r.step, 1)) }, "Next: " + STEPS[nextVisible(r.step, 1) - 1]) : h("button", { class: "primary", title: "the metrics and targets chosen here carry to the Viewer", onclick: () => { location.hash = "#viewer"; } }, "Next: open in Viewer"))), side));
 }

@@ -3,7 +3,7 @@ from test_apply import _page_run, page_report  # noqa: F401  (fixture)
 from test_library import user_dir  # noqa: F401  (autouse fixture: an empty configs/user/)
 from test_metrics_page import needs_node
 
-TO_LINES = [{"hash": "#rules"}, *[{"button": "Next: " + n} for n in ("When it happens", "How long it holds", "Metrics", "Your metrics", "Pass/fail lines")]]
+TO_LINES = [{"hash": "#rules"}, *[{"button": "Next: " + n} for n in ("When it happens", "How long it holds", "Metrics", "Pass/fail lines")]]
 
 
 @needs_node

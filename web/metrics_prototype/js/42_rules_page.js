@@ -3,6 +3,7 @@
 // scenario and shows the file it would write. Steps 1-3 live here, 4-5 in 43_rules_metrics.js, step 6 and the right column in 44_rules_lines.js.
 // "live" functions refresh the text that depends on a control, so a slider keeps its focus while it is dragged.
 const STEPS = ["Applies to", "When it happens", "How long it holds", "Metrics", "Your metrics", "Pass/fail lines"];
+const HIDDEN_STEPS = [5];   // "Your metrics" now sits below "Which metrics to measure" (step 4); its step stays in the code and is skipped in the stepper and the Next / Back buttons
 const PREVIEW_CHIP = "preview only: not applied yet";   // the page does not rerun the report with these choices yet
 const partLabel = (p) => p.charAt(0).toUpperCase() + p.slice(1).replace(/_/g, " ");
 const near = (a, b) => Math.abs(a - b) < 1e-9;
@@ -34,7 +35,7 @@ function slider(label, min, max, value, show, set, live) {
     oninput: (e) => { out.textContent = show(Number(e.target.value)); }, onchange: (e) => { set(Number(e.target.value)); out.textContent = show(Number(e.target.value)); live(); } });
   return h("div", { class: "sl" }, inp, out);
 }
-const card = (n, title, why, ...kids) => h("div", { class: "wcard" }, h("div", { class: "step" }, h("span", { class: "num", text: n }), h("h2", { text: title }), n === 2 || n === 3 ? st_chip("todo", PREVIEW_CHIP) : null),
+const card = (n, title, why, ...kids) => h("div", { class: "wcard" }, h("div", { class: "step" }, n === null ? null : h("span", { class: "num", text: n > 5 ? n - 1 : n }), h("h2", { text: title }), n === 2 || n === 3 ? st_chip("todo", PREVIEW_CHIP) : null),
   why ? h("p", { class: "small muted", text: why }) : null, ...kids);
 const notApplicable = (n, title) => card(n, title, "Reach expects no contact, so there is no interaction window and no success task to set here.");
 

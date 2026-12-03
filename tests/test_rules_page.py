@@ -119,9 +119,9 @@ def test_page_metric_bank_pills_decide_the_scope_and_pairs_can_be_added(tmp_path
 
 @needs_node
 def test_page_lines_are_added_checked_and_shown_in_the_preview(tmp_path, page_report):
-    acts = [{"hash": "#rules"}, *[{"button": "Next: " + n} for n in ("When it happens", "How long it holds", "Metrics", "Your metrics", "Pass/fail lines")],
+    acts = [{"hash": "#rules"}, *[{"button": "Next: " + n} for n in ("When it happens", "How long it holds", "Metrics", "Pass/fail lines")],
             {"change": "Metric", "target": {"value": "awd"}}, {"input": "Value", "value": "0.2"}, {"button": "Add line"}, {"input": "Value", "value": ""}, {"button": "Add line"}]
     res = _page_run(tmp_path, page_report, {"actions": acts})
     s = [x["rootText"] for x in res["snaps"]]
-    assert "How a line works" in s[5] and "Reads as" in s[5] and "Rules met" in s[8] and "at most 0.2" in s[8]
-    assert "must be a finite number" in s[10]                                                            # an empty value is refused by the rules engine, not added
+    assert "How a line works" in s[4] and "Reads as" in s[4] and "Rules met" in s[7] and "at most 0.2" in s[7]
+    assert "must be a finite number" in s[9]                                                            # an empty value is refused by the rules engine, not added

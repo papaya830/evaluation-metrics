@@ -27,3 +27,13 @@ def test_show_me_where_lists_the_chosen_metrics_and_says_when_there_are_no_per_f
     assert "Hand gap is large" in txt and "Hand is far from the human's" in txt                    # the hand gap has per-frame values
     assert "Robot overlap is large (no per-frame values)" in txt and "Foot is skating (no per-frame values)" in txt   # chosen, but no per-frame values
     assert "Average workspace distance is flagged (no per-frame values)" in txt                      # any other chosen metric is listed too
+
+
+@needs_node
+def test_your_metrics_sits_below_the_metric_bank_and_its_step_is_skipped(tmp_path, page_report):
+    acts = [{"hash": "#rules"}, {"button": "Next: When it happens"}, {"button": "Next: How long it holds"}, {"button": "Next: Metrics"}]
+    res = _page_run(tmp_path, page_report, {"actions": acts})
+    last = res["snaps"][-1]
+    assert "Which metrics to measure" in last["rootText"] and "Your metrics (optional)" in last["rootText"]       # both on one page, the second below the first
+    labels = [b[0] for b in last["buttons"]]
+    assert "Next: Pass/fail lines" in labels and not any(l.endswith("Your metrics") for l in labels)              # the old step is out of the stepper and of Next
