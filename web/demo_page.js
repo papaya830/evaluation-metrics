@@ -108,5 +108,23 @@ function stepLinesDemo(ty, r, t, live) {
   foot.className = "small muted";
   foot.style.cssText = "padding:12px 16px;text-align:center;opacity:.7";
   foot.textContent = D.footer;
+  // a short walk-through for the presenter, collapsed by default (the five clicks that show the workflow), and the licence line
+  const how = document.createElement("details");
+  how.style.cssText = "max-width:760px;margin:6px auto 0;text-align:left;opacity:1";
+  const sum = document.createElement("summary");
+  sum.textContent = "How to demo this";
+  sum.style.cssText = "cursor:pointer;text-align:center";
+  const ol = document.createElement("ol");
+  [["Pick the clip.", " Library: Handshake is selected; click Hug to switch. Everything below follows that choice."],
+   ["Pick the metrics.", " Rules, step 4: tick the metrics to measure. Step 6: pick a ready pass/fail line (Strict, Medium or Lenient)."],
+   ["Open the Viewer.", " Press Play: the human, GMR and OmniRetarget replay together. The green line is the hand gap in cm; it turns orange when the frame is flagged."],
+   ["Jump to the worst frame.", " \"Jump to worst frame\" (the line turns red) or \"Jump to the interaction\"; the readout shows the gap now and the worst gap."],
+   ["Open Results and Export.", " The charts show exactly the chosen metrics with your line; Export downloads the numbers, the report and the scenario and rules files."]]
+    .forEach(([b, t]) => { const li = document.createElement("li"), bold = document.createElement("b"); bold.textContent = b; li.append(bold, t); ol.append(li); });
+  how.append(sum, ol);
+  const lic = document.createElement("div");
+  lic.textContent = (window.EM_CONFIG.theme || {}).licence || "";
+  lic.style.cssText = "margin-top:6px";
+  foot.append(how, lic);
   document.body.append(foot);
 })();
