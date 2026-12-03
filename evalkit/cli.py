@@ -304,11 +304,19 @@ def _cmd_check_scenarios(a) -> int:
 
 def _cmd_summary(a) -> int:
     from .summary import make_style, read_records, summary_json, summary_text
+    from . import rules as R
+    rules = None
     try:
         records = read_records(a.reports)
+        if a.rules:
+            from .summary import build
+            with open(a.rules, "r", encoding="utf-8") as fh:
+                rules = R.validate(R.load_text(fh.read()), build(records))
+    except R.RulesError as e:
+        raise SystemExit("summary: rules file " + a.rules + ":\n  " + "\n  ".join(e.errors))
     except (OSError, ValueError) as e:
         raise SystemExit(f"summary: {e}")
-    print(summary_json(records) if a.json else summary_text(records, make_style(sys.stdout, a.no_color), verbose=a.verbose))
+    print(summary_json(records, rules=rules) if a.json else summary_text(records, make_style(sys.stdout, a.no_color), verbose=a.verbose, rules=rules))
     return 0
 
 
@@ -464,6 +472,7 @@ def main(argv=None) -> int:
     su.add_argument("--no-color", action="store_true", help="never use colour")
     su.add_argument("--verbose", action="store_true", help="print every warning in full instead of one line per kind")
     su.add_argument("--json", action="store_true", help="print the grouped table as JSON instead")
+    su.add_argument("--rules", metavar="FILE", help="rules file v1 (yours; read only): per candidate met / not met / not evaluated, no overall verdict")
     su.set_defaults(fn=_cmd_summary)
     ns = sub.add_parser("new-scenario", help="validate scenario-builder choices (JSON) and write the scenario YAML")
     ns.add_argument("--from", dest="choices", required=True, help="choices JSON, same fields as the builder page"), ns.add_argument("--out", required=True)
