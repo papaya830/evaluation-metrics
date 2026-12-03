@@ -73,14 +73,14 @@ def test_a_scenario_file_with_hard_limits_still_loads_in_evalkit():
     assert scenario_from_dict(d).name == "handshake"                       # a new optional key; the loader ignores what it does not know
 
 
-def test_demo_hard_limit_choices_are_past_every_target_choice_of_their_line():
+def test_demo_hard_limit_choices_are_possible_values_for_their_line():
     cfg = yaml.safe_load((ROOT / "configs" / "demo.yaml").read_text())
     n = 0
     for typ, lines in cfg["lines"].items():
         for ln in lines:
             for v in ln.get("limit_cm", []):
                 n += 1
-                assert v >= ln["lenient"] and ln["must_be"] == "at_most" and ln["unit"] == "cm", (typ, ln["metric"], v)   # past even the lenient target: any target choice stays valid
+                assert v >= ln["strict"] and ln["must_be"] == "at_most" and ln["unit"] == "cm", (typ, ln["metric"], v)   # past at least the strict target (the page disables a choice that is not past the chosen target)
     assert n >= 6
 
 
@@ -136,3 +136,29 @@ def test_report_json_gains_only_the_new_key_passing_targets():
     rec = {"clip_id": "377", "variant": "gmr", "result": {"meta": {"n_frames": 141}}, "tags": {}}
     new = {**rec, "passing_targets": v}                                                      # what the export writes (see 47_results_page.js)
     assert all(new[k] == rec[k] for k in rec) and set(new) - set(rec) == {"passing_targets"}   # every existing key is unchanged
+
+
+# ---- the Viewer's message ---------------------------------------------------------------------------------------------------------------
+
+@needs_node
+def test_the_viewer_says_which_metric_fails_where_and_by_how_much(tmp_path):
+    import test_metrics_page as M
+    import test_summary
+    from test_apply import _page_run
+    from test_viewer_page import TO_LINES
+    p, clips = M._syn_report(tmp_path)
+    site = tmp_path / "site"
+    curves = M.X.export(p, out=site / "gaps", load=M._loader(clips), site=site, echo=lambda s: None)
+    rep = tmp_path / "rep" / "report.json"
+    rep.parent.mkdir()
+    full = [test_summary._run("gmr", 0.294, 10.2, 14.3), test_summary._run("omni", 0.154, 0.0, 0.0665)]
+    for r in full:
+        r["result"]["scenario"]["windows"] = [M.WIN]
+    rep.write_text(json.dumps(full))
+    acts = [*TO_LINES, {"change": "Metric", "target": {"value": GAP}}, {"input": "Value", "value": "20"}, {"input": "Hard limit", "value": "30"}, {"button": "Add line"}, {"hash": "#viewer"}]
+    res = _page_run(tmp_path, rep, {"actions": acts}, curves=[curves])
+    txt = res["snaps"][-1]["rootText"]
+    assert "Fails: hand gap reached 37 cm at frame 20. Limit 30 cm." in txt and "GMR" in txt        # the metric, the amount, the worst frame, the limit
+    assert "hard limit 30 cm" in txt                                                                    # its own line on the chart, and in the legend
+    bad = _page_run(tmp_path, rep, {"actions": [*TO_LINES, {"change": "Metric", "target": {"value": GAP}}, {"input": "Value", "value": "20"}, {"input": "Hard limit", "value": "10"}, {"button": "Add line"}, {"hash": "#viewer"}]}, curves=[curves])
+    assert "The hard limit must be at least the target" in bad["snaps"][-2]["rootText"] and "Fails:" not in bad["snaps"][-1]["rootText"]   # refused, so nothing fails

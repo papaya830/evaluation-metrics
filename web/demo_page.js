@@ -5,7 +5,7 @@
 const frameInfo = (tl) => { const run = tl.kind === "human" ? "human" : tl.mode === "kinematic" ? tl.method : null, c = run && (DEMO.frames[tl.clip] || {})[run]; return c ? { run, ...c } : null; };
 const frameUrl = (tl, f) => { const c = frameInfo(tl); return c ? "frames/" + tl.clip + "/" + c.run + "/" + String(Math.min(f, c.n_frames - 1)).padStart(4, "0") + ".jpg" : null; };
 const frameCache = new Map();   // url -> Image, so stepping and playing never wait for the file
-const GAP_COLORS = { normal: "#1D9E75", flagged: "#EF9F27", worst: "#E24B4A" };   // the hand-gap line: green, orange on a flagged frame, red on the worst frame
+const GAP_COLORS = { normal: "#1D9E75", flagged: "#EF9F27", worst: "#E24B4A", fail: "#B3261E" };   // the hand-gap line: green, orange on a flagged frame, red on the worst frame
 function demoPane(tl, i, color) {
   const c = frameInfo(tl);
   if (!c) return null;   // no run: the v1 box says "no data for this run"
@@ -29,10 +29,12 @@ function demoGap(x, f) {   // draw the gap of this pane's run at frame f
   const w = x.ov.wrists[f], v = x.s.vals[f], k = x.s.pair && x.s.pair[f], on = vw().showGap && w && v !== undefined && k !== undefined;
   x.svg.style.display = on ? "" : "none";
   if (!on) return;
-  const a = w[Math.floor(k / 2)], b = w[2 + (k % 2)], kind = f === x.stats.worst ? "worst" : x.stats.flags.includes(f) ? "flagged" : "normal", col = GAP_COLORS[kind];
+  const hard = x.lim && x.lim.hard != null && v > x.lim.hard && f >= x.s.from && f < x.s.to;   // past the hard limit: the clip fails on this frame
+  const a = w[Math.floor(k / 2)], b = w[2 + (k % 2)], kind = hard ? "fail" : f === x.stats.worst ? "worst" : x.stats.flags.includes(f) ? "flagged" : "normal", col = GAP_COLORS[kind];
+  x.line.setAttribute("stroke-width", kind === "fail" ? 6 : 3);
   x.line.setAttribute("x1", a[0]); x.line.setAttribute("y1", a[1]); x.line.setAttribute("x2", b[0]); x.line.setAttribute("y2", b[1]); x.line.setAttribute("stroke", col);
   x.ends.forEach((e, j) => { e.setAttribute("cx", (j ? b : a)[0]); e.setAttribute("cy", (j ? b : a)[1]); e.setAttribute("fill", col); });
-  x.label.textContent = fmt(v) + " cm" + (kind === "worst" ? " (worst)" : "");
+  x.label.textContent = fmt(v) + " cm" + (kind === "fail" ? " (past the limit)" : kind === "worst" ? " (worst)" : "");
   x.label.setAttribute("x", (a[0] + b[0]) / 2); x.label.setAttribute("y", Math.min(a[1], b[1]) - 9);
 }
 function demoFrames(f) {   // called by vsync: every viewer shows the same frame number

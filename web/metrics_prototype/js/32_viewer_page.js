@@ -59,8 +59,8 @@ function windowNote(g) {
 // handshake; on hug the shipped hug default, a guess, because the hug success rule is to the torso).
 function gapLimit(cv, ty) {
   const rule = ty && cv.metric && linesDoc(ty).rules.find((x) => x.metric === cv.metric && x.must_be === "at_most");
-  if (rule) return { cm: rule.value.value, src: "your passing target" };
-  return { cm: cv.threshold_cm, src: cv.rule && cv.rule.dist_m ? "stored default: the scenario's success distance" : "stored default, a guess" };
+  if (rule) return { cm: rule.value.value, src: "your passing target", hard: rule.hard_limit ? rule.hard_limit.value : null };
+  return { cm: cv.threshold_cm, src: cv.rule && cv.rule.dist_m ? "stored default: the scenario's success distance" : "stored default, a guess", hard: null };
 }
 // the hand-gap series of one viewer: values per frame in cm, which wrist pair defines the gap at each frame, and the interaction window [from, to) of that run
 function gapSeries(tl) {
@@ -105,6 +105,30 @@ function flagsOf(r) {
   const score = r.replay === "hand_gap" ? (f) => vals[f] : (f) => Math.abs(vals[f] - cv.human_scaled.values[f]);
   const worst = frames.reduce((b, f) => (b === null || score(f) > score(b) ? f : b), null), best = frames.reduce((b, f) => (b === null || score(f) < score(b) ? f : b), null);   // best = the smallest value in the window
   return { flags: r.replay === "hand_gap" ? frames.filter((f) => vals[f] > lim.cm) : [], worst, best, note: r.replay === "hand_gap" ? "Flagged: " + flagText(lim) + "." : "Worst: the robot's hand gap differs most from the scaled human's. Best: it differs least." };
+}
+
+// Every chosen metric (a passing target that has a hard limit) that FAILS on a shown robot run: {i, tl, name, value, unit, frame (null for a whole-clip metric), limit}.
+function viewerFailures(r) {
+  const out = [];
+  shownTiles(r).forEach((tl, i) => {
+    const run = tl.kind === "robot" ? runOf(tl) : null, ty = typeById(tl.type);
+    if (!run || !ty) return;
+    const doc = linesDoc(ty);
+    if (!doc.rules.some((x) => x.hard_limit)) return;
+    const res = RulesCore.evaluate(doc, ty.id === run.t.header.scenario ? run.t : { ...run.t, header: { ...run.t.header, scenario: ty.id } }), rows = RulesCore.metricRows(run.t);
+    res.rows.forEach((row) => {
+      const c = row.cells[run.col];
+      if (c.status === "fails") out.push({ i, tl, name: rows[row.rule.metric] ? displayName(rows[row.rule.metric]).toLowerCase() : row.rule.metric, value: c.value, unit: row.rule.value.unit, frame: c.worst_frame === undefined ? null : c.worst_frame, limit: row.rule.hard_limit.value });
+    });
+  });
+  return out;
+}
+const failText = (f) => "Fails: " + f.name + (f.frame !== null ? " reached " + fmt(f.value) + " " + f.unit + " at frame " + f.frame : " is " + fmt(f.value) + " " + f.unit) + ". Limit " + fmt(f.limit) + " " + f.unit + ".";
+function failBanner(r) {
+  const fs = viewerFailures(r);
+  if (!fs.length) return null;
+  return h("div", { class: "failmsg", role: "alert" }, fs.map((f) => h("div", {}, h("b", { text: failText(f) }), " (" + candName(f.tl.method) + ", Viewer " + (f.i + 1) + ") ",
+    f.frame !== null ? h("button", { class: "small", onclick: () => { r.frame = f.frame; vsync(); } }, "Jump to frame " + f.frame) : null)));
 }
 
 // ---- the viewers ------------------------------------------------------------------------------------------------------------------
@@ -267,7 +291,7 @@ function renderViewer() {
     h("p", { class: "small muted", text: "Start each viewer by choosing its type. Methods: GMR and OmniRetarget for now. Modes: only kinematic replay has results. Policy names are examples: no policy list exists in the repo." }));
   const watch = h("div", { class: "wcard" }, h("h2", { text: "1 · Watch" }), h("div", { class: "vgrid" }, shownTiles(r).map((_, i) => tileView(r, i))), timeline(r, g, fl));
   const t = (shownTiles(r).map(runOf).find(Boolean) || {}).t;
-  const out = h("div", {}, h("h1", { text: "Viewer" }), h("p", { class: "small muted", text: "Watch one or more runs side by side, then compare their metrics. Each viewer has its own source, type, clip, retargeting method, mode and policy." }),
+  const out = h("div", {}, h("h1", { text: "Viewer" }), failBanner(r), h("p", { class: "small muted", text: "Watch one or more runs side by side, then compare their metrics. Each viewer has its own source, type, clip, retargeting method, mode and policy." }),
     setup, h("div", { class: "vlayout" }, watch, summaryPanel(r)), replayCard(r, fl),
     t ? h("details", { class: "card" }, h("summary", { text: "Report details (from report.json)" }), headerBlock(t), checksLine(t), warningsBlock(t)) : null,
     h("div", { class: "nav" }, h("button", { onclick: () => { location.hash = "#rules"; } }, "Back"), h("button", { class: "primary", onclick: () => { location.hash = "#results"; } }, "Next: see results")));

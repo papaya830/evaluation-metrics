@@ -12,23 +12,24 @@ function bands(head) {
 const CH = { W: 640, H: 236, L: 84, R: 10, T: 14, B: 34, ROW: 10 };   // L: room for the full method names in the rows; B: the time labels sit below the rows
 // thr: the flag distance to keep on the plot (undefined = the curve's own, null = none, as for the difference-from-the-human view).
 // The vertical axis fits the interaction window (the first window start to the last window end of the shown runs): before it the people are far apart and the curve would squash the part that matters.
-function chartScale(t, thr) {
+function chartScale(t, thr, hard) {
   const cv = t.curves, labels = t.columns.filter((c) => cv.candidates[c]);
   const N = Math.max(cv.human_raw.length, ...labels.map((c) => cv.candidates[c].values.length));
   const win = labels.flatMap((c) => cv.candidates[c].windows || []), a = win.length ? Math.min(...win.map((w) => w[0])) : 0, b = win.length ? Math.max(...win.map((w) => w[1])) : N;
-  const top = (fit) => { const s = (arr) => (fit ? arr.slice(a, b) : arr); return Math.max(...(thr === null ? [] : [thr === undefined ? cv.threshold_cm : thr]), ...s(cv.human_raw), ...s(cv.human_scaled.values), ...labels.flatMap((c) => s(cv.candidates[c].values))); };
+  const top = (fit) => { const s = (arr) => (fit ? arr.slice(a, b) : arr); return Math.max(...(thr === null ? [] : [thr === undefined ? cv.threshold_cm : thr]), ...(hard == null ? [] : [hard]), ...s(cv.human_raw), ...s(cv.human_scaled.values), ...labels.flatMap((c) => s(cv.candidates[c].values))); };
   const full = top(false), fit = top(true), whole = a === 0 && b >= N;
   return { labels, N, ymax: (whole ? full : fit) * 1.08, plotH: CH.H - CH.T - CH.B - labels.length * CH.ROW, fitted: !whole && fit < full * 0.98, win: [a, b] };
 }
 const chartX = (t, f) => CH.L + (CH.W - CH.L - CH.R) * f / Math.max(1, chartScale(t).N - 1);
-function poly(t, vals, style) {
-  const sc = chartScale(t), pts = vals.map((v, i) => chartX(t, i).toFixed(1) + "," + (CH.T + sc.plotH * (1 - v / sc.ymax)).toFixed(1)).join(" ");
+function poly(t, vals, style, sc0, from) {   // sc0: the scale the card was drawn with (so the curves and the lines share one axis); from: index of vals[0]
+  const sc = sc0 || chartScale(t), pts = vals.map((v, i) => chartX(t, i + (from || 0)).toFixed(1) + "," + (CH.T + sc.plotH * (1 - v / sc.ymax)).toFixed(1)).join(" ");
   return sv("polyline", { points: pts, fill: "none", style });
 }
 // The styles of the chart: the plot AND its legend draw from these, so the two cannot drift apart.
 const GAP_STYLE = {
   humanRaw: "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:6 4", humanScaled: "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:1 4;stroke-linecap:round",
   threshold: "stroke:var(--amber-fg);stroke-width:1.5;stroke-dasharray:2 3", cursor: "stroke:var(--fg);stroke-width:1.5",
+  limit: "stroke:#b3261e;stroke-width:1.5;stroke-dasharray:7 3", failSeg: "stroke:#b3261e;stroke-width:3.5;stroke-linecap:round",
   windowFill: "rgba(55,138,221,.18)", holdFill: "rgba(216,90,48,.2)", robot: (col, selected) => "stroke:" + col + ";stroke-width:2" + (selected ? "" : ";opacity:.6"),
 };
 // the one sentence for what is flagged; the replay panel's "Flagged:" line and the chart legend both use it
@@ -47,7 +48,7 @@ function runsUnder(vals, thr) {
 // precomputed (tools/export_gap_curves.py); the line, its label, the rows under the plot and the flags are drawn from those values in the page.
 function curveCard(t, lim, mode) {
   const far = mode === "far_human";   // the difference-from-the-human view: no threshold, no human curves
-  const cv = t.curves, thr = lim ? lim.cm : cv.threshold_cm, srcWord = lim ? lim.src : "stored default", sc = chartScale(t, far ? null : thr), y = (v) => CH.T + sc.plotH * (1 - v / sc.ymax), fps = cv.fps;
+  const cv = t.curves, thr = lim ? lim.cm : cv.threshold_cm, srcWord = lim ? lim.src : "stored default", hard = !far && lim && lim.hard != null ? lim.hard : null, sc = chartScale(t, far ? null : thr, hard), y = (v) => CH.T + sc.plotH * (1 - v / sc.ymax), fps = cv.fps;
   const svg = sv("svg", { viewBox: "0 0 " + CH.W + " " + CH.H, role: "img", "aria-label": far ? "Difference from the human's hand gap per frame, cm" : "Hand gap per frame, cm", style: "width:100%;height:auto" });
   const plot = sv("g", { "clip-path": "url(#gapclip)" });   // curves above the fitted axis are cut off at the top of the plot
   svg.append(sv("defs", {}, sv("clipPath", { id: "gapclip" }, sv("rect", { x: CH.L, y: CH.T, width: CH.W - CH.L - CH.R, height: sc.plotH }))));
@@ -59,10 +60,13 @@ function curveCard(t, lim, mode) {
     sv("text", { class: "cand", x: CH.L, y: CH.H - 6, text: "0 s" }), sv("text", { class: "cand", x: CH.W - CH.R, y: CH.H - 6, "text-anchor": "end", text: ((sc.N - 1) / fps).toFixed(2) + " s" }));
   if (!far) svg.append(sv("line", { x1: CH.L, x2: CH.W - CH.R, y1: y(thr), y2: y(thr), style: GAP_STYLE.threshold }, sv("title", { text: "threshold " + fmt(thr) + " cm: " + (lim && lim.src === "your passing target" ? "your passing target" : cv.threshold_source) })),
     sv("text", { class: "cand", x: CH.L + 6, y: y(thr) - 3, text: "threshold " + fmt(thr) + " cm" + (lim && lim.src === "your passing target" ? " (your target)" : "") }));   // short on the plot; the legend says where it comes from
-  if (!far) plot.append(poly(t, cv.human_raw, GAP_STYLE.humanRaw), poly(t, cv.human_scaled.values, GAP_STYLE.humanScaled));
+  if (hard !== null) svg.append(sv("line", { x1: CH.L, x2: CH.W - CH.R, y1: y(hard), y2: y(hard), style: GAP_STYLE.limit }, sv("title", { text: "hard limit " + fmt(hard) + " cm: past it the clip fails" })),
+    sv("text", { class: "cand", x: CH.W - CH.R - 2, y: y(hard) - 3, "text-anchor": "end", fill: "#b3261e", text: "hard limit " + fmt(hard) + " cm (fails past this)" }));
+  if (!far) plot.append(poly(t, cv.human_raw, GAP_STYLE.humanRaw, sc), poly(t, cv.human_scaled.values, GAP_STYLE.humanScaled, sc));
   sc.labels.forEach((c, k) => {
     const cd = cv.candidates[c], col = candColor(c), vals = cd.values;
-    plot.append(poly(t, vals, GAP_STYLE.robot(col, c === sel)));
+    plot.append(poly(t, vals, GAP_STYLE.robot(col, c === sel), sc));
+    if (hard !== null) runsOf(vals.map((v, f) => v > hard && cd.windows.some((w) => f >= w[0] && f < w[1]))).forEach(([a, b]) => plot.append(poly(t, vals.slice(Math.max(0, a - 1), b), GAP_STYLE.failSeg, sc, Math.max(0, a - 1))));   // the frames past the hard limit, in red on the curve
     let best = null;
     cd.windows.forEach((w) => { for (let i = w[0]; i < Math.min(w[1], vals.length); i++) { if (best === null || vals[i] < vals[best]) best = i; } });
     if (best !== null) svg.append(sv("circle", { cx: chartX(t, best), cy: y(vals[best]), r: 4, fill: col, stroke: "var(--card)", "stroke-width": 1.5 }, sv("title", { text: candName(c) + " closest frame " + best + ": " + String(vals[best]) + " cm" })));
@@ -86,6 +90,8 @@ function curveCard(t, lim, mode) {
     far ? null : li(swLine(GAP_STYLE.humanRaw), "human, raw"),
     far || !cv.human_scaled.values.length ? null : li(swLine(GAP_STYLE.humanScaled), "human scaled to the robot's size (× " + ratio.toFixed(3) + ")"),
     far ? null : li(swLine(GAP_STYLE.threshold), "threshold " + fmt(thr) + " cm (" + srcWord + ")"),
+    hard === null ? null : li(swLine(GAP_STYLE.limit), "hard limit " + fmt(hard) + " cm (automatic fail)"),
+    hard === null ? null : li(swLine(GAP_STYLE.failSeg), "red on a curve: frames past the hard limit"),
     w0 ? li(swBox(GAP_STYLE.windowFill), "interaction window (frames " + w0[0] + " to " + (w0[1] - 1) + ", " + candName(sel) + ")") : null,
     holdDrawn ? li(swBox(GAP_STYLE.holdFill), "hold phase") : null,
     li(swDots(cols), far ? "closest to the human (dot on a curve)" : "closest frame (dot on a curve)"),
