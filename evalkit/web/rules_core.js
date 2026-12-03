@@ -4,7 +4,7 @@
   "use strict";
   const MUST_BE = ["at_most", "at_least"], SOURCES = ["guess", "model_guess", "reported", "observed", "calibrated"];
   const SHARE_METRICS = ["hand_gap_wrist_rr_handshake"], SHARE_UNIT = "percent";
-  const TOP = ["rules_version", "interaction_type", "rules"], RULE = ["id", "metric", "must_be", "value", "share_of_window"], VAL = ["value", "unit", "source"];
+  const TOP = ["rules_version", "interaction_type", "rules"], RULE = ["id", "metric", "must_be", "value", "share_of_window", "hard_limit"], VAL = ["value", "unit", "source"];
   const NAME_RE = /^[A-Za-z0-9_.-]+$/, WORDS = { at_most: "at most", at_least: "at least" };
   const isNum = (x) => typeof x === "number" && isFinite(x);
   const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
@@ -52,6 +52,13 @@
       else if (same.length && !(m in keys)) errs.push(p + ".metric: " + m + " is not a metric in the data");
       else if (same.length && isObj(v) && typeof v.unit === "string" && !keys[m].has(v.unit))
         errs.push(p + ".value.unit: '" + v.unit + "' differs from the unit of " + m + " in the data (" + [...keys[m]].sort().map((u) => "'" + u + "'").join(", ") + ")");
+      if ("hard_limit" in r) {   // the automatic-fail value: same unit as the target, and PAST it (above for at_most, below for at_least)
+        const hl = valueBlock(r.hard_limit, p + ".hard_limit", errs);
+        if (isObj(hl) && isObj(v) && isNum(hl.value) && isNum(v.value)) {
+          if (hl.unit !== v.unit) errs.push(p + ".hard_limit.unit: must equal the unit of the target ('" + v.unit + "')");
+          if (r.must_be === "at_most" ? hl.value < v.value : hl.value > v.value) errs.push(p + ".hard_limit.value: must be " + (r.must_be === "at_most" ? "at least" : "at most") + " the target (past it the clip fails)");
+        }
+      }
       if ("share_of_window" in r) {
         const s = valueBlock(r.share_of_window, p + ".share_of_window", errs);
         if (isObj(s)) {
@@ -109,6 +116,7 @@
     const L = ["rules_version: " + doc.rules_version, "interaction_type: " + doc.interaction_type, doc.rules.length ? "rules:" : "rules: []"];
     for (const r of doc.rules) {
       L.push("  - id: " + r.id, "    metric: " + r.metric, "    must_be: " + r.must_be, "    value: " + vtext(r.value));
+      if (r.hard_limit) L.push("    hard_limit: " + vtext(r.hard_limit));
       if (r.share_of_window) L.push("    share_of_window: " + vtext(r.share_of_window));
     }
     return L.join("\n") + "\n";

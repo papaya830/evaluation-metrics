@@ -26,7 +26,9 @@ const rlTable = (ty, r) => { const ts = rlTables(ty); return ts.find((t) => t.cl
 const rlTagged = (ty) => rlTables(ty).map((t) => (t.header.scenario === ty.id ? t : { ...t, header: { ...t.header, scenario: ty.id } }));   // a user type reads the reports of the type it is based on
 const successOn = (r) => r.doc.success.type !== "none";
 const noContact = (r) => r.doc.expect_contact === false;     // reach: no interaction window, so steps 2 and 3 do not apply
-const outDoc = (r) => ({ ...r.doc, name: r.type, metric_scope: scopeFor(r.base.metric_scope, r.ticked, CONFIG.bank.metrics.map((m) => m.scope), successOn(r)) });
+// the passing targets that carry a hard limit, as the scenario file lists them (hard_limits: new optional key; the targets themselves stay in the rules file)
+const hardLimits = (type) => ((st.rules[type] || {}).rules || []).filter((x) => x.hard_limit).map((x) => ({ metric: x.metric, must_be: x.must_be, value: x.hard_limit.value, unit: x.hard_limit.unit, source: x.hard_limit.source }));
+const outDoc = (r) => { const d = { ...r.doc, name: r.type, metric_scope: scopeFor(r.base.metric_scope, r.ticked, CONFIG.bank.metrics.map((m) => m.scope), successOn(r)) }, hl = hardLimits(r.type); delete d.hard_limits; if (hl.length) d.hard_limits = hl; return d; };
 
 // a slider that shows its value while dragged and stores it on release
 function slider(label, min, max, value, show, set, live) {

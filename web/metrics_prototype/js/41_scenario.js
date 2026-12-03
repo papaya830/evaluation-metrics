@@ -4,7 +4,7 @@
 //
 // Scenario file layout: "# comment" lines, then one `key: <JSON>` line per top-level key. That is valid YAML, so evalkit loads it like any scenario.
 // shortcut: importing reads only this layout, not hand-written block YAML; upgrade to a YAML parser if people import other layouts.
-const SCENARIO_KEYS = ["name", "tuned", "expect_contact", "contact_pairs", "trigger", "phases", "success", "torso_box", "sanity", "metric_scope"];
+const SCENARIO_KEYS = ["name", "tuned", "expect_contact", "contact_pairs", "trigger", "phases", "success", "torso_box", "sanity", "metric_scope", "hard_limits"];
 const SUCCESS_TYPES = ["handshake", "hug", "distance_duration", "none"];
 const scenarioText = (doc, note) => "# " + note + "\n" + SCENARIO_KEYS.filter((k) => k in doc).map((k) => k + ": " + JSON.stringify(doc[k])).join("\n") + "\n";
 

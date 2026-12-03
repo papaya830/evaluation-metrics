@@ -22,7 +22,7 @@ SOURCES = ("guess", "model_guess", "reported", "observed", "calibrated")
 SHARE_METRICS = ("hand_gap_wrist_rr_handshake",)     # the only metric with an exported per-frame curve
 SHARE_UNIT = "percent"
 TOP_KEYS = ("rules_version", "interaction_type", "rules")
-RULE_KEYS = ("id", "metric", "must_be", "value", "share_of_window")
+RULE_KEYS = ("id", "metric", "must_be", "value", "share_of_window", "hard_limit")
 VALUE_KEYS = ("value", "unit", "source")
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 SYMBOL = {"at_most": "<=", "at_least": ">="}
@@ -122,6 +122,13 @@ def validate(doc, tables) -> dict:
             errs.append(f"{p}.metric: {m} is not a metric in the data")
         elif same and isinstance(v, dict) and isinstance(v.get("unit"), str) and v["unit"] not in keys[m]:
             errs.append(f"{p}.value.unit: {v['unit']!r} differs from the unit of {m} in the data ({', '.join(repr(u) for u in sorted(keys[m]))})")
+        if "hard_limit" in r:   # the automatic-fail value: same unit as the target, and PAST it (above for at_most, below for at_least)
+            hl = _value_block(r["hard_limit"], f"{p}.hard_limit", errs)
+            if isinstance(hl, dict) and isinstance(v, dict) and isinstance(hl.get("value"), (int, float)) and isinstance(v.get("value"), (int, float)):
+                if hl.get("unit") != v.get("unit"):
+                    errs.append(f"{p}.hard_limit.unit: must equal the unit of the target ({v.get('unit')!r})")
+                if (hl["value"] < v["value"]) if r.get("must_be") == "at_most" else (hl["value"] > v["value"]):
+                    errs.append(f"{p}.hard_limit.value: must be {'at least' if r.get('must_be') == 'at_most' else 'at most'} the target (past it the clip fails)")
         if "share_of_window" in r:
             s = _value_block(r["share_of_window"], f"{p}.share_of_window", errs)
             if isinstance(s, dict):
@@ -218,6 +225,8 @@ def dump(doc) -> str:
     L = [f"rules_version: {doc['rules_version']}", f"interaction_type: {doc['interaction_type']}", "rules:" if doc["rules"] else "rules: []"]
     for r in doc["rules"]:
         L += [f"  - id: {r['id']}", f"    metric: {r['metric']}", f"    must_be: {r['must_be']}", f"    value: {_vtext(r['value'])}"]
+        if "hard_limit" in r:
+            L.append(f"    hard_limit: {_vtext(r['hard_limit'])}")
         if "share_of_window" in r:
             L.append(f"    share_of_window: {_vtext(r['share_of_window'])}")
     return "\n".join(L) + "\n"

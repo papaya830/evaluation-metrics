@@ -5,10 +5,20 @@ const linesDoc = (ty) => st.rules[ty.id] || (st.rules[ty.id] = { rules_version: 
 const tickedRow = (r, key) => CONFIG.bank.metrics.some((m) => r.ticked.includes(m.scope) && (m.key === key || (m.scope === "hand_gap" && key.startsWith("hand_gap"))));
 const lineChoices = (ty, r) => { const t = rlTable(ty, r); return t ? metricChoices(t).filter((row) => tickedRow(r, row.key)) : []; };
 
+// the optional hard limit (automatic fail) typed next to a target: "" when fine or empty, else one short reason
+function limitError(f) {
+  if (f.limit === "" || f.limit == null) return "";
+  const v = Number(f.limit), t = f.value === "" ? null : Number(f.value);
+  if (!isFinite(v)) return "The hard limit must be a number.";
+  if (v < 0) return "The hard limit cannot be below 0.";
+  if (t !== null && isFinite(t) && (f.must_be === "at_most" ? v < t : v > t)) return "The hard limit must be " + (f.must_be === "at_most" ? "at least" : "at most") + " the target: past it the clip fails.";
+  return "";
+}
 function addLine(ty, r, f) {
   const doc = linesDoc(ty), row = RulesCore.metricRows(rlTable(ty, r))[f.metric];
   let n = doc.rules.length + 1; while (doc.rules.some((x) => x.id === "r" + n)) n++;
   const rule = { id: "r" + n, metric: f.metric, must_be: f.must_be, value: { value: f.value === "" ? NaN : Number(f.value), unit: row ? row.unit : "", source: f.source || "guess" } };
+  if (f.limit !== "" && f.limit != null) { const why = limitError(f); if (why) { r.errs = [why]; return false; } rule.hard_limit = { value: Number(f.limit), unit: row ? row.unit : "", source: "guess" }; }
   const cand = { ...doc, rules: [...doc.rules, rule] }, v = RulesCore.validate(cand, rlTagged(ty));
   if (!v.ok) { r.errs = v.errors; return false; }
   st.rules[ty.id] = cand; r.errs = []; r.note = ""; return true;
@@ -28,7 +38,8 @@ function stepLines(ty, r, t, live) {
   const better = (key) => (choices.find((x) => x.key === key) || {}).better === "higher" ? "at_least" : "at_most";   // "good means" starts from the metric's own direction
   if (!choices.some((x) => x.key === f.metric)) { f.metric = choices.length ? choices[0].key : ""; f.must_be = better(f.metric); }
   const nameOf = (key) => displayName(RulesCore.metricRows(tab)[key]);
-  const reads = h("div", { class: "callout" });
+  const reads = h("div", { class: "callout" }), limErr = h("p", { class: "small", role: "alert" });
+  live.add(() => { limErr.textContent = limitError(f); });
   live.add(() => { reads.textContent = f.metric ? ty.name + " clips: " + nameOf(f.metric).toLowerCase() + " must be " + RulesCore.WORDS[f.must_be] + " " + (f.value === "" ? "…" : fmt(Number(f.value))) + " " + unitOf(ty, r, f.metric) : "Choose a metric in step 4 that this type's report has."; });
   const lines = doc.rules.map((x, i) => h("div", { class: "fld" }, h("span", { text: tab ? ruleSentence(tab, x) : x.metric }), sourceTag(x.value.source),
     h("button", { "aria-label": "Remove line " + x.id, onclick: () => { doc.rules.splice(i, 1); r.errs = []; r.note = ""; render(); } }, "Remove")));
@@ -47,9 +58,12 @@ function stepLines(ty, r, t, live) {
       h("div", { class: "fld" }, h("label", { text: "2 · Good means" }), h("select", { "aria-label": "Good means", onchange: (e) => { f.must_be = e.target.value; live(); } },
         RulesCore.MUST_BE.map((m) => h("option", { value: m, selected: m === f.must_be }, RulesCore.WORDS[m])))),
       h("div", { class: "fld" }, h("label", { text: "3 · Value" }), h("input", { type: "number", step: "any", value: f.value, "aria-label": "Value", oninput: (e) => { f.value = e.target.value; live(); } })),
-      h("button", { disabled: !choices.length, onclick: () => { if (addLine(ty, r, f)) f.value = ""; render(); } }, "Add line"))
+      h("div", { class: "fld" }, h("label", { text: "Hard limit (automatic fail), optional" }), h("input", { type: "number", step: "any", value: f.limit || "", placeholder: "no limit", "aria-label": "Hard limit", oninput: (e) => { f.limit = e.target.value; live(); } }),
+        h("span", { class: "small muted", text: "Past this value the clip fails, whatever the rest looks like." })),
+      h("button", { disabled: !choices.length, onclick: () => { if (addLine(ty, r, f)) { f.value = ""; f.limit = ""; } render(); } }, "Add line"))
       : h("p", { class: "small muted", text: "No report for this type is loaded in the page, so a line cannot be checked yet." }),
     r.errs && r.errs.length ? h("ul", { class: "errs", role: "alert" }, r.errs.map((e) => h("li", { text: e }))) : null,
+    limErr,
     h("div", {}, h("span", { class: "small muted", text: "Reads as" }), reads),
     h("p", { class: "glabel", text: "Suggested starting points for " + ty.name }),
     h("p", { class: "small muted", text: "Not recommendations. Each one says where its number comes from, so you can judge it." }),
@@ -108,6 +122,8 @@ function importFile(ty, r, text) {   // a rules file (has rules_version) or a sc
   }
   const p = parseScenario(text, DATA.library.roles);
   if (!p.ok) { r.errs = p.errors; return; }
+  if (p.doc.hard_limits) { const d = linesDoc(ty); const rules = d.rules.map((x) => { const hl = p.doc.hard_limits.find((q) => q.metric === x.metric && q.must_be === x.must_be); return hl ? { ...x, hard_limit: { value: hl.value, unit: hl.unit, source: hl.source } } : x; });
+    if (RulesCore.validate({ ...d, rules }, rlTagged(ty)).ok) st.rules[ty.id] = { ...d, rules }; }
   r.doc = p.doc; r.ticked = CONFIG.bank.metrics.filter((m) => inScope(r.base, m) && [...(p.doc.metric_scope.whole_clip || []), ...(p.doc.metric_scope.in_window || [])].includes(m.scope)).map((m) => m.scope);
   r.errs = []; r.note = "Imported the scenario file. Its name is kept as " + ty.id + ".";
 }

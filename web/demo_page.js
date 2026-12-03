@@ -63,9 +63,21 @@ function stepLinesDemo(ty, r, t, live) {
     return ["strict", "medium", "lenient"].find((k) => L[k] === x.value.value) || "custom";
   };
   const set = (L, k) => {
-    const rules = doc.rules.filter((x) => x.metric !== L.metric);
+    const rules = doc.rules.filter((x) => x.metric !== L.metric), old = doc.rules.find((x) => x.metric === L.metric);
+    r.note = "";
     if (k !== "off") { let n = rules.length + 1; while (rules.some((x) => x.id === "r" + n)) n++;
-      rules.push({ id: "r" + n, metric: L.metric, must_be: L.must_be, value: { value: k === "observed" ? obs : L[k], unit: L.unit, source: k === "observed" ? "observed" : L.source } }); }
+      const rule = { id: "r" + n, metric: L.metric, must_be: L.must_be, value: { value: k === "observed" ? obs : L[k], unit: L.unit, source: k === "observed" ? "observed" : L.source } };
+      if (old && old.hard_limit) {   // the hard limit stays only while it is still past the new target
+        if (RulesCore.validate({ ...doc, rules: [{ ...rule, hard_limit: old.hard_limit }] }, rlTagged(ty)).ok) rule.hard_limit = old.hard_limit;
+        else r.note = "The hard limit for " + L.metric + " was cleared: it must be past the target (at least " + rule.value.value + " " + L.unit + ").";
+      }
+      rules.push(rule); }
+    const cand = { ...doc, rules }, v = RulesCore.validate(cand, rlTagged(ty));
+    if (!v.ok) { r.errs = v.errors; return render(); }
+    st.rules[ty.id] = cand; r.errs = []; render();
+  };
+  const setLimit = (L, val) => {   // the optional hard limit (automatic fail) of a line that has a target
+    const rules = doc.rules.map((x) => { if (x.metric !== L.metric) return x; const y = { ...x }; if (val === "") delete y.hard_limit; else y.hard_limit = { value: Number(val), unit: L.unit, source: L.source }; return y; });
     const cand = { ...doc, rules }, v = RulesCore.validate(cand, rlTagged(ty));
     if (!v.ok) { r.errs = v.errors; return render(); }
     st.rules[ty.id] = cand; r.errs = []; r.note = ""; render();
@@ -78,12 +90,19 @@ function stepLinesDemo(ty, r, t, live) {
       h("div", { class: "btns", role: "group", "aria-label": "Level of the line for " + L.metric },
         levels.map(([k, txt]) => h("button", { "aria-pressed": String(cur === k), disabled: !on, title: on ? null : "tick this metric in step 4 first", onclick: () => set(L, k) },
           txt + (k === "off" ? "" : " (" + (k === "observed" ? obs : L[k]) + " " + L.unit + ")")))),
-      x ? h("p", { class: "small" }, tab ? ruleSentence(tab, x) : x.metric, " ", sourceTag(x.value.source)) : h("p", { class: "small muted", text: "No line: still measured and shown, without a verdict." }));
+      x ? h("p", { class: "small" }, tab ? ruleSentence(tab, x) : x.metric, " ", sourceTag(x.value.source)) : h("p", { class: "small muted", text: "No line: still measured and shown, without a verdict." }),
+      L.limit_cm ? h("div", { class: "fld" }, h("label", { text: "Hard limit (automatic fail)" }),
+        h("select", { "aria-label": "Hard limit for " + L.metric, disabled: !x, title: x ? null : "choose a line first", onchange: (e) => setLimit(L, e.target.value) },
+          h("option", { value: "", selected: !(x && x.hard_limit) }, "No limit"),
+          L.limit_cm.map((v) => { const ok = x && (L.must_be === "at_most" ? v >= x.value.value : v <= x.value.value); return h("option", { value: v, selected: !!(x && x.hard_limit && x.hard_limit.value === v), disabled: !ok, title: ok ? null : "must be past the target" }, v + " " + L.unit + (ok ? "" : " (not past the target)")); })),
+        x && x.hard_limit ? sourceTag(x.hard_limit.source) : null,
+        h("span", { class: "small muted", text: "Past this value the clip fails, whatever the rest looks like." })) : null);
   };
   return card(6, "Your pass/fail lines", "A pass/fail line turns a measured number into \"met\" or \"not met\". You decide which lines are on and how strict each one is. The tool never decides for you.",
     h("p", { class: "small muted", text: "Not recommendations. Strict, medium and lenient are GUESS values from configs/demo.yaml; \"observed\" is measured on the human clip." }),
     tab ? DEMO.lines[ty.id].map(row) : h("p", { class: "small muted", text: "No report for this type is loaded in the page, so a line cannot be checked yet." }),
     r.errs && r.errs.length ? h("ul", { class: "errs", role: "alert" }, r.errs.map((e) => h("li", { text: e }))) : null,
+    r.note ? h("p", { class: "small", role: "status", text: r.note }) : null,
     h("p", { class: "glabel", text: "Where a number comes from" }),
     [["guess", "A starting value we picked. Not checked against anything."], ["reported", "A value taken from a paper or dataset, with the source named."],
      ["observed", "Measured on the human mocap clip, for example the largest hand gap a person showed."], ["calibrated", "Tuned using clips you marked as good or bad."]]
