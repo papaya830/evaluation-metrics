@@ -10,7 +10,7 @@ function vw() {
   if (!st.vw) {
     const t0 = (DEMO && st.type && shown().find((x) => x.header.scenario === baseOf(typeById(st.type)))) || shown()[0], cols = t0 ? t0.columns : [];
     const tile = (kind, o) => ({ kind, editing: false, src: DATA.library.sources[0], type: t0 ? t0.header.scenario : "", clip: t0 ? t0.clip_id : "", method: cols[0] || "", mode: "kinematic", policy: "", ...o });
-    st.vw = { type: st.type, count: 3, panel: false, frame: 0, play: false, speed: 1, only: true, loop: false, replay: "hand_gap", from: 2,
+    st.vw = { type: st.type, count: 3, panel: false, frame: 0, play: false, speed: 1, only: !DEMO, showGap: true, loop: false, replay: "hand_gap", from: 2,
               tiles: DEMO ? [...DEMO.viewer.defaults.map((d) => (d === "human" ? tile("human") : tile("robot", { method: d }))), tile(null)] : [tile("human"), tile("robot"), tile("robot", { method: cols[1] || cols[0] || "" }), tile(null)] };   // 1 human reference, 2 and 3 the two kinematic runs of the first clip
   }
   return st.vw;
@@ -55,16 +55,38 @@ function windowNote(g) {
 }
 
 // flagged frames and the worst frame of the picked viewer for the picked replay, inside that run's own window; only the hand gap has per-frame values (tools/export_gap_curves.py)
+// The flag distance of the hand gap: your passing target when you set one for it (at most, in cm), else the curve's own default (the stored success distance on
+// handshake; on hug the shipped hug default, a guess, because the hug success rule is to the torso).
+function gapLimit(cv, ty) {
+  const rule = ty && cv.metric && linesDoc(ty).rules.find((x) => x.metric === cv.metric && x.must_be === "at_most");
+  if (rule) return { cm: rule.value.value, src: "your passing target" };
+  return { cm: cv.threshold_cm, src: cv.rule && cv.rule.dist_m ? "the stored success distance" : "the shipped hug default, a guess" };
+}
+// the hand-gap series of one viewer: values per frame in cm, which wrist pair defines the gap at each frame, and the interaction window [from, to) of that run
+function gapSeries(tl) {
+  const t = tileTable(tl), cv = t && t.curves;
+  if (!cv) return null;
+  if (tl.kind === "human") { const w = t.header.windows[0], from = w ? Math.round(w.start_s * t.header.fps) : 0; return { cv, t, vals: cv.human_raw, pair: cv.human_pair_idx, from, to: w ? from + w.frames : cv.human_raw.length }; }
+  const run = runOf(tl), c = run && cv.candidates[t.columns[run.col]];
+  if (!c) return null;
+  const w = runWin(run);
+  return { cv, t, vals: c.values, pair: c.pair_idx, from: w.from, to: w.to };
+}
+// flagged frames (gap above the limit, inside the window) and the worst frame (largest gap in the window) of a series
+function gapStats(s, lim) {
+  const frames = Array.from({ length: Math.max(0, Math.min(s.to, s.vals.length) - s.from) }, (_, k) => s.from + k);
+  return { flags: frames.filter((f) => s.vals[f] > lim), worst: frames.reduce((b, f) => (b === null || s.vals[f] > s.vals[b] ? f : b), null) };
+}
 function flagsOf(r) {
   const run = runOf(r.tiles[r.from - 1] || {}), spec = CONFIG.viewer.replay.find((x) => x.id === r.replay);
   if (!spec.perFrame) return { flags: [], worst: null, note: "The loaded data has no per-frame values for this metric yet." };
   if (!run || !run.t.curves) return { flags: [], worst: null, note: "No per-frame gap curve is loaded for that viewer's clip." };
   const cv = run.t.curves, vals = cv.candidates[run.t.columns[run.col]] && cv.candidates[run.t.columns[run.col]].values;
   if (!vals) return { flags: [], worst: null, note: "No gap curve for that method." };
-  const w = runWin(run), frames = Array.from({ length: Math.max(0, Math.min(w.to, vals.length) - w.from) }, (_, k) => w.from + k);
+  const w = runWin(run), frames = Array.from({ length: Math.max(0, Math.min(w.to, vals.length) - w.from) }, (_, k) => w.from + k), lim = gapLimit(cv, typeById(r.tiles[r.from - 1].type));
   const score = r.replay === "hand_gap" ? (f) => vals[f] : (f) => Math.abs(vals[f] - cv.human_scaled.values[f]);
   const worst = frames.reduce((b, f) => (b === null || score(f) > score(b) ? f : b), null);
-  return { flags: r.replay === "hand_gap" ? frames.filter((f) => vals[f] > cv.threshold_cm) : [], worst, note: r.replay === "hand_gap" ? "Flagged: the hand gap is above " + fmt(cv.threshold_cm) + " cm (the stored success distance)." : "Worst: the robot's hand gap differs most from the scaled human's." };
+  return { flags: r.replay === "hand_gap" ? frames.filter((f) => vals[f] > lim.cm) : [], worst, note: r.replay === "hand_gap" ? "Flagged: the hand gap is above " + fmt(lim.cm) + " cm (" + lim.src + ")." : "Worst: the robot's hand gap differs most from the scaled human's." };
 }
 
 // ---- the viewers ------------------------------------------------------------------------------------------------------------------
@@ -114,7 +136,8 @@ function timeline(r, g, fl) {
   const go = (f) => () => { if (f() !== null) { r.frame = f(); vsync(); } };
   const speed = h("select", { "aria-label": "Speed", onchange: (e) => { r.speed = Number(e.target.value); } }, CONFIG.viewer.speeds.map((s) => h("option", { value: s, selected: s === r.speed }, s + "x")));
   ui.v = { scrub, text, play, head, g, pct };
-  return h("div", {}, strip, scrub, text, h("div", { class: "btns" }, play,
+  const toWindow = h("button", { disabled: !(g.to > g.from), title: "move every viewer to the first frame of the interaction window", onclick: () => { r.frame = g.from; vsync(); } }, "Jump to the interaction");
+  return h("div", {}, strip, scrub, text, h("div", { class: "btns" }, play, toWindow,
     h("button", { disabled: near(-1) === null, onclick: go(() => near(-1)) }, "Previous flagged frame"), h("button", { disabled: near(1) === null, onclick: go(() => near(1)) }, "Next flagged frame"),
     h("button", { disabled: fl.worst === null, onclick: go(() => fl.worst) }, "Jump to worst frame"), h("label", { class: "small", text: "Speed " }, speed)),
     h("p", { class: "small muted", text: windowNote(g) }));
@@ -124,7 +147,7 @@ function vsync() {   // update the moving parts without redrawing, so the slider
   const f = Math.round(r.frame);
   if (DEMO) demoFrames(f);
   v.scrub.value = String(f); v.play.textContent = r.play ? "Pause" : "Play"; v.head.style.left = v.pct(f);
-  v.text.textContent = v.g.n ? "Frame " + f + " of " + v.g.n + " frames · " + (f / v.g.fps).toFixed(2) + " s" : "";
+  v.text.textContent = v.g.n ? "Frame " + f + " of " + v.g.n + " frames · " + (f / v.g.fps).toFixed(2) + " s" + gapReadout(r, f) : "";
   if (ui.gapNow) ui.gapNow.textContent = gapNow(r, f);
   if (ui.chartHead && v.g.t && v.g.t.curves) { const x = chartX(v.g.t, f); ui.chartHead.setAttribute("x1", x); ui.chartHead.setAttribute("x2", x); }
 }
@@ -138,16 +161,23 @@ function vtick(ts) {
   if (r.play) raf = requestAnimationFrame(vtick);
 }
 const gapNow = (r, f) => {
-  const run = shownTiles(r).map(runOf).find(Boolean), c = run && run.t.curves && run.t.curves.candidates[run.t.columns[run.col]];
-  return c && f < c.values.length ? fmt(c.values[f]) + " cm" : "no data";
+  const s = gapSeries(r.tiles[r.from - 1] || {}) || gapSeries(shownTiles(r).find((tl) => gapSeries(tl)) || {});
+  return s && f < s.vals.length ? fmt(s.vals[f]) + " cm" : "no data";
 };
+// "Hand gap now: X cm · Worst: Y cm at frame N" for the viewer chosen in "Jump using the flags of"; empty when there is no per-frame gap for it
+function gapReadout(r, f) {
+  const s = gapSeries(r.tiles[r.from - 1] || {});
+  if (!s) return "";
+  const lim = gapLimit(s.cv, typeById(r.tiles[r.from - 1].type)), w = gapStats(s, lim.cm).worst;
+  return " · Hand gap now: " + (f < s.vals.length ? fmt(s.vals[f]) + " cm" : "no data") + " · Worst: " + (w === null ? "no data" : fmt(s.vals[w]) + " cm at frame " + w);
+}
 
 // ---- replay one metric ------------------------------------------------------------------------------------------------------------
 function replayCard(r, fl) {
   const robots = shownTiles(r).map((tl, i) => [tl, i]).filter(([tl]) => tl.kind === "robot");
   const jump = () => { if (fl.worst !== null) { r.frame = fl.worst; vsync(); } };
   ui.gapNow = h("p", { class: "mono", text: gapNow(r, Math.round(r.frame)) });
-  const box = (label, k, off) => h("label", { class: "small" }, h("input", { type: "checkbox", checked: r[k], disabled: !!off, title: off || null, onchange: (e) => { r[k] = e.target.checked; } }), " " + label);
+  const box = (label, k, off) => h("label", { class: "small" }, h("input", { type: "checkbox", checked: r[k], disabled: !!off, title: off || null, onchange: (e) => { r[k] = e.target.checked; vsync(); } }), " " + label);
   const run = runOf(r.tiles[r.from - 1] || {});
   return h("div", { class: "wcard" }, h("h2", { text: "2 · Replay one metric" }), h("div", { class: "line" },
     h("div", { class: "fld" }, h("label", { text: "Show me where" }), h("select", { "aria-label": "Show me where", onchange: (e) => { r.replay = e.target.value; render(); } },
@@ -156,7 +186,7 @@ function replayCard(r, fl) {
       robots.map(([, i]) => h("option", { value: i + 1, selected: i + 1 === r.from }, "Viewer " + (i + 1))))),
     h("button", { disabled: fl.worst === null, onclick: jump }, "Jump to worst frame")),
     h("p", { class: "small muted", text: fl.note + (fl.worst !== null ? " Worst frame: " + fl.worst + "." : "") }),
-    h("div", {}, box("Only play flagged frames", "only"), " ", box("Loop", "loop"), " ", box("Draw a line between the two wrists", "line", "needs the video panes, which are placeholders")),
+    h("div", {}, box("Only play flagged frames", "only"), " ", box("Loop", "loop"), " ", DEMO ? box("Show hand gap on the clip", "showGap") : box("Draw a line between the two wrists", "line", "needs the video panes, which are placeholders")),
     h("div", { class: "line" }, h("div", {}, h("span", { class: "small muted", text: "Hand gap now (first robot viewer)" }), ui.gapNow)),
     run && run.t.curves ? (st.frame = Math.round(r.frame), st.method = run.col, curveCard(run.t)) : null);   // the chart marks the viewer's method and the current frame
 }

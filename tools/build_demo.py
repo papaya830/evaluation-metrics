@@ -2,7 +2,7 @@
 
 Read-only on the inputs. Writes a NEW folder: <out>/{index.html, js/, css/, config.js, data.js, demo.js, frames/<clip>/<run>/NNNN.jpg}.
 Opens from file:// and from `evalkit serve`. Needs the frames of tools/render_demo_frames.py and the gap curves of tools/export_gap_curves.py.
-Usage: python tools/build_demo.py --frames site/demo_frames --curves site/demo_gap_377/gap_curves.json --out site/demo
+Usage: python tools/build_demo.py --frames site/demo_frames --curves site/demo_gap_377b/gap_curves.json --curves site/demo_gap_1137/gap_curves.json --out site/demo
 """
 from __future__ import annotations
 
@@ -35,7 +35,8 @@ def main(argv=None) -> int:
     for c in cfg["clips"].values():
         for run in index[c["clip"]]:
             shutil.copytree(Path(a.frames) / c["clip"] / run, out / "frames" / c["clip"] / run)
-    demo = {**{k: cfg[k] for k in ("clips", "source", "viewer", "hold_frames", "success_cm", "lines", "not_in_demo")}, "frames": index, "footer": FOOTER}
+    overlay = json.loads((Path(a.frames) / "overlay.json").read_text())      # 2D wrist positions per frame (tools/render_demo_frames.py)
+    demo = {**{k: cfg[k] for k in ("clips", "source", "viewer", "hold_frames", "success_cm", "lines", "not_in_demo")}, "frames": index, "overlay": overlay, "footer": FOOTER}
     (out / "demo.js").write_text('"use strict";\nwindow.EM_DEMO = ' + B.embed(demo) + ";\n" + (ROOT / "web" / "demo_page.js").read_text(encoding="utf-8"), encoding="utf-8")
     html = (out / "index.html").read_text(encoding="utf-8").replace('<script defer src="data.js"></script>', '<script defer src="data.js"></script>\n<script defer src="demo.js"></script>')
     (out / "index.html").write_text(html, encoding="utf-8")

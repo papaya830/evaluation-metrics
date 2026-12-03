@@ -28,6 +28,11 @@ from evalkit.scenarios.scenario import min_distance, pair_distance_series, scena
 SITE = ROOT / "site"
 TOL_CM = 0.05
 DECIMALS = 4          # cm
+HUG_DECIMALS = 6      # cm: the hug series must reproduce the stored mean within 1e-6 relative
+HUG_REL_TOL = 1e-6
+# the four wrist pairs, agent 1 side x agent 2 side (the order of evalkit.hugdiag.hand_gap_definitions); a handshake uses the right-right pair (index 3)
+PAIRS4 = [["left", "right"][a] + "-" + ["left", "right"][b] for a in (0, 1) for b in (0, 1)]
+HUG_PRESET = ROOT / "web" / "presets" / "hug.json"
 
 
 class ExportError(ValueError):
@@ -61,6 +66,65 @@ def gap_cm(clip, scn, cfg, ratio):
     return np.round(np.asarray(d_h) * 100.0, DECIMALS), np.round(np.asarray(d_r) * 100.0, DECIMALS)
 
 
+def hug_gap_cm(clip, cfg):
+    """(human, robot, human pair index, robot pair index) of the HUG hand gap, exactly as hugdiag.hand_gap_definitions builds it: per frame the
+    closest of the four wrist pairs (agent 1 side x agent 2 side), robot = wrist_yaw_link origins, human = wrist joints. Distances in cm, unscaled."""
+    from evalkit.hugdiag import _links
+    names = list(clip.link_names)
+    h1, h2 = human_keypoints(clip.pos_h1), human_keypoints(clip.pos_h2)
+    side = ("left", "right")
+    fb = {f"{x}_wrist": cfg.keypoints[f"{x}_wrist"] for x in side}
+    la = {x: names.index(_links(names, x, "wrist_link", fb)) for x in side}
+    dh = np.stack([np.linalg.norm(h1[f"{a}_wrist"] - h2[f"{b}_wrist"], axis=-1) for a in side for b in side])
+    dr = np.stack([np.linalg.norm(clip.pos_r1[:, la[a]] - clip.pos_r2[:, la[b]], axis=-1) for a in side for b in side])
+    return dh.min(0) * 100.0, dr.min(0) * 100.0, dh.argmin(0), dr.argmin(0)
+
+
+def _export_hug(report, runs, clip_id, scn, out, npz_dir, robot_config, load, echo):
+    """Hug version of the export: same schema as the handshake file (every key a reader of the handshake file knows), the closest-wrist-pair gap as the series."""
+    cand, human, checks, bad = {}, None, {}, []
+    for r in runs:
+        res, meta, sc = r["result"], r["result"]["meta"], r["result"]["scenario"]
+        cfg = load_robot_config(robot_config) if robot_config else find_robot_config(meta["robot"])
+        clip = load(Path(npz_dir) / f"{clip_id}_{r['variant']}.npz")
+        if clip.n_frames != meta["n_frames"]:
+            raise ExportError(f"{r['variant']}: clip has {clip.n_frames} frames, the report says {meta['n_frames']}")
+        ratio = float(meta["height_ratio_robot_over_human"])
+        d_h, d_r, ph, pr = hug_gap_cm(clip, cfg)
+        if human is None or len(d_h) > len(human["raw"]):
+            human = {"raw": np.round(d_h, HUG_DECIMALS), "pair": ph, "ratio": ratio, "source": meta["height_ratio_source"]}
+        wins = [[int(a), int(b)] for a, b in sc["windows"]]
+        mask = np.zeros(len(d_r), dtype=bool)
+        for a, b in wins:
+            mask[a:b] = True
+        stored = float(res["hand_gap_definitions"]["wrist_link"]["in_window"]["robot_mean_m"]) * 100.0
+        vals = np.round(d_r, HUG_DECIMALS)
+        mean = float(vals[mask].mean()) if mask.any() else float("nan")
+        checks[r["variant"]] = {"mean_over_window_cm": mean, "stored_in_report_cm": stored}
+        if not abs(mean - stored) <= HUG_REL_TOL * abs(stored):
+            bad.append(r["variant"])
+        cand[r["variant"]] = {"values": vals.tolist(), "windows": wins, "n_frames": int(clip.n_frames), "ratio": ratio, "ratio_source": meta["height_ratio_source"],
+                              "pair_idx": [int(x) for x in pr]}
+    for v, c in checks.items():
+        echo(f"self-check {v}: mean over window frames {c['mean_over_window_cm']:.6f} cm, stored in report {c['stored_in_report_cm']:.6f} cm"
+             + ("   MISMATCH" if v in bad else "   ok"))
+    if bad:
+        raise ExportError(f"self-check failed for {', '.join(bad)} (relative limit {HUG_REL_TOL}): nothing was written")
+    preset = next(x for x in json.loads(HUG_PRESET.read_text())["rules"] if x["metric"] == "hand_gap_wrist_min4_hug")
+    data = {"clip_id": clip_id, "unit": "cm", "fps": float(runs[0]["result"]["meta"]["fps"]), "pair": ["wrist", "wrist (closest of the four pairs)"],
+            "metric": "hand_gap_wrist_min4_hug", "pairs": PAIRS4, "human_pair_idx": [int(x) for x in human["pair"]],
+            "human_raw": human["raw"].tolist(),
+            "human_scaled": {"ratio": human["ratio"], "source": human["source"], "values": np.round(human["raw"] * human["ratio"], HUG_DECIMALS).tolist()},
+            "candidates": cand,
+            "threshold_cm": float(preset["value"]["value"]),
+            "threshold_source": f"shipped hug default (web/presets/hug.json, source {preset['value']['source']}): the hug success rule is to the torso, so the wrist gap has no success distance",
+            "rule": {}, "alignment": "robot and human frames are aligned by an assumption (frame 0)", "self_check": checks}
+    out.mkdir(parents=True)
+    with open(out / "gap_curves.json", "x", encoding="utf-8") as fh:
+        json.dump(data, fh, allow_nan=False)
+    return out / "gap_curves.json"
+
+
 def export(report, npz_dir="data/common", out=None, clips_config=None, robot_config=None, load=load_npz, site: Path = SITE, echo=print):
     report = Path(report)
     records = S.read_records([report])
@@ -72,8 +136,10 @@ def export(report, npz_dir="data/common", out=None, clips_config=None, robot_con
     clip_id = clips.pop()
     out = check_out(Path(out) if out else site / f"gap_curves_{clip_id}", report, site)
     scn, origin = scenario_for_clip(clip_id, clips_config)
+    if scn.name == "hug":
+        return _export_hug(report, runs, clip_id, scn, out, npz_dir, robot_config, load, echo)
     if scn.name != "handshake" or len(scn.contact_pairs) != 1:
-        raise ExportError(f"only the handshake gap (one contact pair) has a per-frame export; clip {clip_id} is {scn.name}")
+        raise ExportError(f"only the handshake and hug gaps have a per-frame export; clip {clip_id} is {scn.name}")
     cand, human, checks, bad = {}, None, {}, []
     for r in runs:
         res, meta, sc = r["result"], r["result"]["meta"], r["result"]["scenario"]
@@ -116,7 +182,10 @@ def export(report, npz_dir="data/common", out=None, clips_config=None, robot_con
             "candidates": cand,
             "threshold_cm": float(succ["dist_m"]) * 100.0, "threshold_source": "success rule stored in the report (scenario.success.dist_m)",
             "rule": {k: succ[k] for k in ("type", "dist_m", "min_frames", "max_std_m", "std_of") if k in succ},
+            "metric": "hand_gap_wrist_rr_handshake", "pairs": PAIRS4, "human_pair_idx": [3] * len(human["raw"]),
             "alignment": "robot and human frames are aligned by an assumption (frame 0)", "self_check": checks}
+    for c in cand.values():
+        c["pair_idx"] = [3] * len(c["values"])          # right wrist to right wrist
     out.mkdir(parents=True)
     with open(out / "gap_curves.json", "x", encoding="utf-8") as fh:
         json.dump(data, fh, allow_nan=False)

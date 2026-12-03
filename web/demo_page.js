@@ -5,20 +5,43 @@
 const frameInfo = (tl) => { const run = tl.kind === "human" ? "human" : tl.mode === "kinematic" ? tl.method : null, c = run && (DEMO.frames[tl.clip] || {})[run]; return c ? { run, ...c } : null; };
 const frameUrl = (tl, f) => { const c = frameInfo(tl); return c ? "frames/" + tl.clip + "/" + c.run + "/" + String(Math.min(f, c.n_frames - 1)).padStart(4, "0") + ".jpg" : null; };
 const frameCache = new Map();   // url -> Image, so stepping and playing never wait for the file
+const GAP_COLORS = { normal: "#1D9E75", flagged: "#EF9F27", worst: "#E24B4A" };   // the hand-gap line: green, orange on a flagged frame, red on the worst frame
 function demoPane(tl, i, color) {
   const c = frameInfo(tl);
   if (!c) return null;   // no run: the v1 box says "no data for this run"
-  const img = h("img", { class: "vimg", alt: "Viewer " + (i + 1) + ": " + (tl.kind === "human" ? "human mocap" : candName(tl.method)) + " replay", style: "width:100%;height:auto;display:block;border:3px solid " + color + ";border-radius:6px;background:#fff" });
+  const img = h("img", { class: "vimg", alt: "Viewer " + (i + 1) + ": " + (tl.kind === "human" ? "human mocap" : candName(tl.method)) + " replay", style: "width:100%;height:auto;display:block;background:#fff" });
   const cap = h("p", { class: "small muted" });
-  (ui.imgs = ui.imgs || []).push({ tl, img, cap, c });
+  // the hand-gap line: wrist positions projected into this clip's fixed camera when the frames were rendered (tools/render_demo_frames.py, overlay.json)
+  const ov = (DEMO.overlay[tl.clip] || {})[c.run], s = gapSeries(tl);
+  let svg = null, line = null, ends = null, label = null, stats = null, lim = null;
+  if (ov && s) {
+    lim = gapLimit(s.cv, typeById(tl.type)); stats = gapStats(s, lim.cm);
+    line = sv("line", { "stroke-width": 3, "stroke-linecap": "round" }); ends = [sv("circle", { r: 5, stroke: "#fff", "stroke-width": 1.5 }), sv("circle", { r: 5, stroke: "#fff", "stroke-width": 1.5 })];
+    label = sv("text", { "font-size": 15, "font-weight": 700, "text-anchor": "middle", fill: "#fff", stroke: "#1d1d1b", "stroke-width": 3.5, "paint-order": "stroke", "font-family": "sans-serif" });
+    svg = sv("svg", { viewBox: "0 0 " + ov.size[0] + " " + ov.size[1], "aria-label": "Hand gap drawn on the replay", style: "position:absolute;inset:0;width:100%;height:100%;pointer-events:none" }, line, ...ends, label);
+  }
+  (ui.imgs = ui.imgs || []).push({ tl, img, cap, c, ov, s, stats, lim, svg, line, ends, label });
   for (let k = 0; k < c.n_frames; k++) { const u = frameUrl(tl, k); if (!frameCache.has(u)) { const im = new Image(); im.src = u; frameCache.set(u, im); } }
-  return h("div", {}, img, cap);
+  return h("div", {}, h("div", { style: "position:relative;border:3px solid " + color + ";border-radius:6px;overflow:hidden;line-height:0" }, img, svg), cap);
+}
+function demoGap(x, f) {   // draw the gap of this pane's run at frame f
+  if (!x.svg) return;
+  const w = x.ov.wrists[f], v = x.s.vals[f], k = x.s.pair && x.s.pair[f], on = vw().showGap && w && v !== undefined && k !== undefined;
+  x.svg.style.display = on ? "" : "none";
+  if (!on) return;
+  const a = w[Math.floor(k / 2)], b = w[2 + (k % 2)], kind = f === x.stats.worst ? "worst" : x.stats.flags.includes(f) ? "flagged" : "normal", col = GAP_COLORS[kind];
+  x.line.setAttribute("x1", a[0]); x.line.setAttribute("y1", a[1]); x.line.setAttribute("x2", b[0]); x.line.setAttribute("y2", b[1]); x.line.setAttribute("stroke", col);
+  x.ends.forEach((e, j) => { e.setAttribute("cx", (j ? b : a)[0]); e.setAttribute("cy", (j ? b : a)[1]); e.setAttribute("fill", col); });
+  x.label.textContent = fmt(v) + " cm" + (kind === "worst" ? " (worst)" : "");
+  x.label.setAttribute("x", (a[0] + b[0]) / 2); x.label.setAttribute("y", Math.min(a[1], b[1]) - 9);
 }
 function demoFrames(f) {   // called by vsync: every viewer shows the same frame number
   for (const x of ui.imgs || []) {
+    const fi = Math.min(f, x.c.n_frames - 1);
     x.img.src = frameUrl(x.tl, f);
     const last = f > x.c.n_frames - 1;
     x.cap.textContent = x.c.kind + " · " + x.c.n_frames + " frames at " + x.c.fps + " fps · " + (last ? "run ended at frame " + (x.c.n_frames - 1) : "frame " + f);
+    demoGap(x, fi);
   }
 }
 
