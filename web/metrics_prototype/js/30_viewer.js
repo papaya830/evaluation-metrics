@@ -9,7 +9,7 @@ function bands(head) {
   return s;
 }
 // ---- focus mode: the exported gap curves as an inline-SVG line chart -------------------------------------
-const CH = { W: 640, H: 230, L: 44, R: 10, T: 14, B: 26, ROW: 10 };
+const CH = { W: 640, H: 236, L: 84, R: 10, T: 14, B: 34, ROW: 10 };   // L: room for the full method names in the rows; B: the time labels sit below the rows
 function chartScale(t, thr) {
   const cv = t.curves, labels = t.columns.filter((c) => cv.candidates[c]);
   const N = Math.max(cv.human_raw.length, ...labels.map((c) => cv.candidates[c].values.length));
@@ -36,7 +36,7 @@ function curveCard(t, lim) {
   t.header.windows.forEach((w) => { if (w.hold_start_s != null) svg.append(sv("rect", { x: chartX(t, w.hold_start_s * fps), y: CH.T, width: chartX(t, w.hold_end_s * fps) - chartX(t, w.hold_start_s * fps), height: sc.plotH, fill: "rgba(216,90,48,.2)" }, sv("title", { text: "hold" }))); });
   svg.append(sv("line", { class: "axis", x1: CH.L, x2: CH.W - CH.R, y1: y(0), y2: y(0) }), sv("line", { class: "axis", x1: CH.L, x2: CH.L, y1: CH.T, y2: y(0) }),
     sv("text", { class: "cand", x: CH.L - 4, y: y(0) + 3, "text-anchor": "end", text: "0" }), sv("text", { class: "cand", x: CH.L - 4, y: CH.T + 8, "text-anchor": "end", text: fmt(sc.ymax) + " cm" }),
-    sv("text", { class: "cand", x: CH.L, y: y(0) + 14, text: "0 s" }), sv("text", { class: "cand", x: CH.W - CH.R, y: y(0) + 14, "text-anchor": "end", text: ((sc.N - 1) / fps).toFixed(2) + " s" }));
+    sv("text", { class: "cand", x: CH.L, y: CH.H - 6, text: "0 s" }), sv("text", { class: "cand", x: CH.W - CH.R, y: CH.H - 6, "text-anchor": "end", text: ((sc.N - 1) / fps).toFixed(2) + " s" }));
   svg.append(sv("line", { x1: CH.L, x2: CH.W - CH.R, y1: y(thr), y2: y(thr), style: "stroke:var(--amber-fg);stroke-width:1.5;stroke-dasharray:2 3" }, sv("title", { text: "threshold " + fmt(thr) + " cm: " + (lim && lim.src === "your passing target" ? "your passing target" : cv.threshold_source) })),
     sv("text", { class: "cand", x: CH.W - CH.R - 2, y: y(thr) - 3, "text-anchor": "end", text: "threshold " + fmt(thr) + " cm (" + srcWord + ")" }));
   svg.append(poly(t, cv.human_raw, "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:6 4"), poly(t, cv.human_scaled.values, "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:1 4;stroke-linecap:round"));
@@ -47,7 +47,7 @@ function curveCard(t, lim) {
     cd.windows.forEach((w) => { for (let i = w[0]; i < Math.min(w[1], vals.length); i++) { if (best === null || vals[i] < vals[best]) best = i; } });
     if (best !== null) svg.append(sv("circle", { cx: chartX(t, best), cy: y(vals[best]), r: 4, fill: col, stroke: "var(--card)", "stroke-width": 1.5 }, sv("title", { text: candName(c) + " closest frame " + best + ": " + String(vals[best]) + " cm" })));
     const ry = CH.T + sc.plotH + 6 + k * CH.ROW;     // this candidate's own row: frames under the threshold are shaded
-    svg.append(sv("text", { class: "cand", x: CH.L - 4, y: ry + 8, "text-anchor": "end", text: candName(c).slice(0, 6) }));
+    svg.append(sv("text", { class: "cand", x: CH.L - 4, y: ry + 8, "text-anchor": "end", text: candName(c) }));
     runsUnder(vals, thr).forEach(([a, b]) => svg.append(sv("rect", { x: chartX(t, a), y: ry, width: Math.max(1.5, chartX(t, b) - chartX(t, a)), height: CH.ROW - 3, fill: col }, sv("title", { text: candName(c) + " under the threshold, frames " + a + " to " + (b - 1) }))));
   });
   ui.chartHead = sv("line", { x1: chartX(t, st.frame), x2: chartX(t, st.frame), y1: CH.T, y2: CH.T + sc.plotH, style: "stroke:var(--fg);stroke-width:1.5" });
