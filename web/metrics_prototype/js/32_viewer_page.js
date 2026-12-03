@@ -223,14 +223,14 @@ function summary(r, ticks) {
   const first = robots.find((x) => x.run), ty = first && typeById(first.tl.type), ticked = ticks || (ty ? tickedFor(ty) : []);
   const res = new Map();   // evaluated once per report: the lines of this type against that report's runs
   const evalFor = (run) => { if (!res.has(run.t)) { const doc = linesDoc(ty), tt = ty.id === run.t.header.scenario ? run.t : { ...run.t, header: { ...run.t.header, scenario: ty.id } }; res.set(run.t, RulesCore.evaluate(doc, tt)); } return res.get(run.t); };
-  const tally = (x) => { if (!x.run) return "no data"; const k = evalFor(x.run).counts[x.run.col]; return k.evaluated ? k.met + " of " + k.evaluated + " met" : "no lines"; };
+  const tally = (x) => { if (!x.run) return "no data"; const k = evalFor(x.run).counts[x.run.col]; return k.evaluated ? k.met + " of " + k.evaluated + " met" + (k.fails ? ", " + k.fails + " fails" : "") : "no lines"; };
   const groups = CONFIG.bank.groups.filter(([g]) => g !== "physical").map(([gid, title]) => ({ title, rows: ty ? CONFIG.bank.metrics.filter((m) => m.group === gid && ticked.includes(m.scope)).flatMap((m) => rowsFor(m, first.run.t)) : [] })).filter((g) => g.rows.length);
   const cell = (x, row) => {
     if (!x.run) return { v: "no data", n: null, chip: ["todo", "no data"] };
     const mine = allRows(x.run.t).find((y) => y.r.key === row.key), c = mine && mine.r.cells[x.run.col];
     if (!c || !isNum(c)) return { v: c && c.status === "ran" ? "ran" : "no data", n: null, chip: ["todo", "no data"] };
     const line = evalFor(x.run).rows.find((y) => y.rule.metric === row.key), st0 = line && line.cells[x.run.col].status;
-    return { v: fmt(c.value) + (unitText(row) ? " " + unitText(row) : ""), n: c.value, chip: st0 === "met" ? ["met", "met"] : st0 === "not met" ? ["notmet", "not met"] : ["todo", "no line"] };
+    return { v: fmt(c.value) + (unitText(row) ? " " + unitText(row) : ""), n: c.value, chip: st0 === "met" ? ["met", "Meets target", "Meets target"] : st0 === "not met" ? ["notmet", "Does not meet target", "Does not meet target"] : st0 === "fails" ? ["fails", "Fails", "Fails: past the hard limit"] : ["todo", "no line"] };
   };
   const lineText = (row) => { const rule = ty && linesDoc(ty).rules.find((x) => x.metric === row.key); return rule ? RulesCore.WORDS[rule.must_be] + " " + fmt(rule.value.value) + " " + rule.value.unit : "no line"; };
   return { robots, groups, tally, cell, ty, evalFor, lineText };
@@ -243,7 +243,7 @@ function rowsFor(m, t) {
   return gap.some((r) => r.cells.some(isNum)) ? gap.filter((r) => r.cells.some(isNum)) : gap.slice(0, 1);
 }
 function summaryPanel(r) {
-  const s = summary(r), badge = s.robots.map((x) => s.tally(x).replace(" met", "")).join(" · ") || "no robots";
+  const s = summary(r), badge = s.robots.map((x) => s.tally(x).replace(" met", "").replace(/, \d+ fails/, "")).join(" · ") || "no robots";
   if (!r.panel) return h("button", { class: "sidetab", "aria-label": "Open the metrics summary", onclick: () => { r.panel = true; render(); } }, h("b", { text: "Metrics summary" }), h("span", { class: "small muted", text: badge }));
   const style = "grid-template-columns:minmax(0,1.4fr)" + " minmax(0,1fr)".repeat(Math.max(1, s.robots.length));
   return h("div", { class: "wcard" }, h("div", { class: "step" }, h("h2", { text: "3 · Metrics summary" }), h("button", { "aria-label": "Collapse the metrics summary", onclick: () => { r.panel = false; render(); } }, "Collapse")),

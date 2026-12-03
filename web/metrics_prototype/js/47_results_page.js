@@ -66,7 +66,13 @@ async function exportFiles(m) {
   if (inc.summary) files.push({ name: base + "_metrics_summary.csv", data: csvOf(em) });
   if (inc.flagged) files.push({ name: base + "_flagged_frames.csv", data: flaggedCsv(em.runs, flaggedOf(em, m)) });
   if (inc.charts) for (const p of resultPanels(em.sel, ty, em.s.groups.flatMap((g) => g.rows))) files.push({ name: base + "_chart_" + p.key + ".png", data: await pngOf(p, em.runs) });
-  if (inc.full) files.push({ name: base + "_report.json", data: JSON.stringify(DATA.reports.filter((rec) => em.sel.some((x) => String(rec.clip_id) === x.tl.clip && rec.variant === x.tl.method)), null, 1) });
+  if (inc.full) {   // the records as they are; a record gains the NEW key passing_targets only when you set targets (no existing key changes)
+    const doc = linesDoc(ty), withTargets = (rec) => {
+      const t = tableOf(String(rec.clip_id)), i = t ? t.columns.indexOf(rec.variant) : -1;
+      return i < 0 || !doc.rules.length ? rec : { ...rec, passing_targets: RulesCore.verdicts(doc, ty.id === t.header.scenario ? t : { ...t, header: { ...t.header, scenario: ty.id } })[i] };
+    };
+    files.push({ name: base + "_report.json", data: JSON.stringify(DATA.reports.filter((rec) => em.sel.some((x) => String(rec.clip_id) === x.tl.clip && rec.variant === x.tl.method)).map(withTargets), null, 1) });
+  }
   if (inc.files) {
     files.push({ name: base + "_scenario.yaml", data: st.rl && st.rl.type === ty.id ? scenarioText(outDoc(st.rl), "Scenario written by the Rules page for " + ty.name + ".") : ty.scenario });
     files.push({ name: base + "_rules.yaml", data: RulesCore.dump(linesDoc(ty)) });

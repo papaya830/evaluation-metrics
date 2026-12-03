@@ -45,6 +45,7 @@ h2 { font-size: 15px; margin: 0 0 6px; } h3 { font-size: 13px; margin: 0 0 4px; 
 .cn { font-weight: 700; } .sel { font-weight: 700; }
 .chip { display: inline-block; border-radius: 6px; padding: 0 8px; font-size: 12px; font-weight: 700; border: 1px solid transparent; white-space: nowrap; }
 .st-met { color: var(--pass); border-color: var(--pass); } .st-notmet { color: var(--miss); border-color: var(--miss); }
+.st-fails { color: #fff; background: var(--fail, #b3261e); border-color: var(--fail, #b3261e); font-weight: 700; }   /* past the hard limit: filled, so it differs from "does not meet" by more than colour */
 .rtab { width: 100%; border-collapse: collapse; } .rtab th, .rtab td { text-align: left; padding: 3px 8px 3px 0; vertical-align: baseline; border-top: 1px solid var(--border); font-weight: 400; }
 .rtab thead th { border-top: 0; font-weight: 700; } .errs { color: var(--miss); margin: 6px 0 0; padding-left: 18px; }
 .st-guess { background: var(--amber-bg); color: var(--amber-fg); }

@@ -80,9 +80,16 @@
     for (const w of c.windows) for (let i = w[0]; i < Math.min(w[1], c.values.length); i++) { n++; if (must === "at_most" ? c.values[i] <= lim : c.values[i] >= lim) hit++; }
     return n ? 100 * hit / n : null;
   }
-  /* -> {clip_id, columns, rows:[{rule, cells:[{status, value, reason}]}], counts:[{met, evaluated, not_evaluated}]} */
+  /* The per-frame series of a rule's metric for one candidate: the exported curve, when it is the metric the rule names (the hand gap). */
+  function frameSeries(t, rule, cand) {
+    const cv = t.curves, c = cv && cv.metric === rule.metric && cv.candidates && cv.candidates[cand];
+    return c && Array.isArray(c.values) && Array.isArray(c.windows) ? c : null;
+  }
+  /* Three verdicts per target: "met", "not met", and "fails" (past the optional hard limit). A per-frame metric fails when ANY window frame is past the limit; a whole-clip
+     metric fails when its number is. counts gets a `fails` key only when some target has a hard limit, so the older shape is unchanged.
+     -> {clip_id, columns, rows:[{rule, cells:[{status, value, reason, worst_frame?, worst_value?, limit?}]}], counts:[{met, evaluated, not_evaluated, fails?}]} */
   function evaluate(doc, t) {
-    const rows = metricRows(t), counts = t.columns.map(() => ({ met: 0, evaluated: 0, not_evaluated: 0 }));
+    const rows = metricRows(t), withLimit = doc.rules.some((r) => r.hard_limit), counts = t.columns.map(() => (withLimit ? { met: 0, evaluated: 0, not_evaluated: 0, fails: 0 } : { met: 0, evaluated: 0, not_evaluated: 0 }));
     const out = doc.rules.map((rule) => {
       const row = rows[rule.metric];
       const cells = t.columns.map((col, i) => {
@@ -98,15 +105,38 @@
           } else {
             const lim = rule.value.value, v = cell.value;
             c = { status: (rule.must_be === "at_most" ? v <= lim : v >= lim) ? "met" : "not met", value: v, reason: "" };
+            const ser = frameSeries(t, rule, col);
+            if (ser) {   // the worst frame of the window (largest for at_most, smallest for at_least)
+              let wf = null;
+              for (const w of ser.windows) for (let i = w[0]; i < Math.min(w[1], ser.values.length); i++) if (wf === null || (rule.must_be === "at_most" ? ser.values[i] > ser.values[wf] : ser.values[i] < ser.values[wf])) wf = i;
+              if (wf !== null) { c.worst_frame = wf; c.worst_value = ser.values[wf]; }
+            }
+            if (rule.hard_limit) {
+              const hl = rule.hard_limit.value, probe = c.worst_value !== undefined ? c.worst_value : v;
+              if (rule.must_be === "at_most" ? probe > hl : probe < hl) { c.status = "fails"; c.value = probe; c.limit = hl; }
+            }
           }
         }
         const k = counts[i];
-        if (c.status === "not evaluated") k.not_evaluated++; else { k.evaluated++; if (c.status === "met") k.met++; }
+        if (c.status === "not evaluated") k.not_evaluated++; else { k.evaluated++; if (c.status === "met") k.met++; if (c.status === "fails") k.fails++; }
         return c;
       });
       return { rule, cells };
     });
     return { clip_id: t.clip_id, columns: t.columns, rows: out, counts };
+  }
+  const STATE = { met: "meets target", "not met": "does not meet target", fails: "fails", "not evaluated": "not evaluated" };
+  /* One entry per column: every target with its state, value, target, hard limit and (per-frame metrics) worst frame, and a count of each state. This is what the export adds
+     to a report.json record as the new key `passing_targets`; nothing existing is touched. */
+  function verdicts(doc, t) {
+    const res = evaluate(doc, t);
+    return t.columns.map((column, i) => {
+      const targets = res.rows.map((r) => { const c = r.cells[i], v = r.rule.value;
+        return { id: r.rule.id, metric: r.rule.metric, must_be: r.rule.must_be, target: v.value, unit: v.unit, hard_limit: r.rule.hard_limit ? r.rule.hard_limit.value : null, state: STATE[c.status],
+                 value: c.value === undefined ? null : c.value, worst_frame: c.worst_frame === undefined ? null : c.worst_frame, worst_value: c.worst_value === undefined ? null : c.worst_value }; });
+      const n = (s) => targets.filter((x) => x.state === s).length;
+      return { column, targets, counts: { meets_target: n("meets target"), does_not_meet_target: n("does not meet target"), fails: n("fails"), not_evaluated: n("not evaluated") } };
+    });
   }
   const evaluateAll = (doc, tables) => tables.filter((t) => t.header.scenario === doc.interaction_type).map((t) => evaluate(doc, t));
   const countText = (k) => "rules met " + k.met + " of " + k.evaluated + (k.not_evaluated ? " (" + k.not_evaluated + " not evaluated)" : "");
@@ -171,6 +201,6 @@
     return errs.length ? { ok: false, errors: errs } : { ok: true, doc, errors: [] };
   }
 
-  const api = { validate, evaluate, evaluateAll, countText, dump, parse, metricRows, MUST_BE, SOURCES, SHARE_METRICS, SHARE_UNIT, WORDS };
+  const api = { validate, evaluate, verdicts, evaluateAll, countText, dump, parse, metricRows, MUST_BE, SOURCES, SHARE_METRICS, SHARE_UNIT, WORDS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.RulesCore = api;
 })(typeof self !== "undefined" ? self : this);

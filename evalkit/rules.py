@@ -146,7 +146,8 @@ def validate(doc, tables) -> dict:
 def evaluate(doc, table) -> dict:
     """{'columns', 'rows': [{'rule', 'cells': [{'status': met|not met|not evaluated, 'value', 'reason'}]}], 'counts': [{'met', 'evaluated', 'not_evaluated'}]}"""
     rows = metric_rows(table)
-    out_rows, counts = [], [{"met": 0, "evaluated": 0, "not_evaluated": 0} for _ in table["columns"]]
+    with_limit = any("hard_limit" in r for r in doc["rules"])   # counts gets a `fails` key only then, so the older shape is unchanged
+    out_rows, counts = [], [dict(met=0, evaluated=0, not_evaluated=0, **({"fails": 0} if with_limit else {})) for _ in table["columns"]]
     for rule in doc["rules"]:
         row = rows.get(rule["metric"])
         cells = []
@@ -164,6 +165,10 @@ def evaluate(doc, table) -> dict:
                     lim, v = rule["value"]["value"], cell["value"]
                     ok = v <= lim if rule["must_be"] == "at_most" else v >= lim
                     c = {"status": "met" if ok else "not met", "value": v, "reason": ""}
+                    if "hard_limit" in rule:   # past the hard limit: the clip fails (whole-clip numbers here; the page also checks every frame of a per-frame metric)
+                        hl = rule["hard_limit"]["value"]
+                        if v > hl if rule["must_be"] == "at_most" else v < hl:
+                            c = {"status": "fails", "value": v, "reason": "", "limit": hl}
             cells.append(c)
             k = counts[i]
             if c["status"] == "not evaluated":
@@ -171,6 +176,8 @@ def evaluate(doc, table) -> dict:
             else:
                 k["evaluated"] += 1
                 k["met"] += c["status"] == "met"
+                if "fails" in k:
+                    k["fails"] += c["status"] == "fails"
         out_rows.append({"rule": rule, "cells": cells})
     return {"clip_id": table["clip_id"], "columns": table["columns"], "rows": out_rows, "counts": counts}
 
@@ -182,6 +189,8 @@ def evaluate_all(doc, tables) -> list:
 def rule_text(rule) -> str:
     v = rule["value"]
     s = f"{rule['metric']} {WORDS[rule['must_be']]} {v['value']:g} {v['unit']}".rstrip() + f" [{v['source']}]"
+    if "hard_limit" in rule:
+        s += f"; fails past {rule['hard_limit']['value']:g} {rule['hard_limit']['unit']} [{rule['hard_limit']['source']}]"
     if "share_of_window" in rule:
         s += f" for at least {rule['share_of_window']['value']:g}% of the window [{rule['share_of_window']['source']}]"
     return s

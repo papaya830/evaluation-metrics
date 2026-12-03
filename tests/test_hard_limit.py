@@ -82,3 +82,57 @@ def test_demo_hard_limit_choices_are_past_every_target_choice_of_their_line():
                 n += 1
                 assert v >= ln["lenient"] and ln["must_be"] == "at_most" and ln["unit"] == "cm", (typ, ln["metric"], v)   # past even the lenient target: any target choice stays valid
     assert n >= 6
+
+
+# ---- the three verdicts ---------------------------------------------------------------------------------------------------------------
+
+GAP = "hand_gap_wrist_rr_handshake"
+TABLE3 = {"clip_id": "1", "columns": ["a"], "header": {"scenario": "handshake"},
+          "groups": [{"group": "g", "rows": [{"key": GAP, "unit": "cm", "cells": [{"status": "ok", "value": 29.4}]},
+                                             {"key": "overlap", "unit": "cm", "cells": [{"status": "ok", "value": 10.2}]}]}],
+          "curves": {"metric": GAP, "candidates": {"a": {"values": [10, 20, 45.4, 30], "windows": [[0, 4]]}}}}
+
+
+def rule(metric, target, limit=None, must="at_most"):
+    r = {"id": "r1", "metric": metric, "must_be": must, "value": {"value": target, "unit": "cm", "source": "guess"}}
+    if limit is not None:
+        r["hard_limit"] = {"value": limit, "unit": "cm", "source": "guess"}
+    return {"rules_version": 1, "interaction_type": "handshake", "rules": [r]}
+
+
+@needs_node
+@pytest.mark.parametrize("metric,target,limit,state", [
+    (GAP, 30, 40, "fails"),            # per-frame: the mean (29.4) meets 30, but one frame (45.4) is past the limit, so it fails
+    (GAP, 30, 50, "met"),              # no frame is past 50
+    (GAP, 20, 50, "not met"),          # past the target, not past the limit
+    (GAP, 30, None, "met"),            # no limit: the old two-state behaviour
+    ("overlap", 5, 10, "fails"),       # whole-clip: the number 10.2 is past 10
+    ("overlap", 5, 15, "not met"), ("overlap", 11, 15, "met"), ("overlap", 5, None, "not met")])
+def test_three_states_for_per_frame_and_whole_clip_metrics(metric, target, limit, state):
+    d = rule(metric, target, limit)
+    res = js("R.evaluate(p.d, p.t)", {"d": d, "t": TABLE3})
+    assert res["rows"][0]["cells"][0]["status"] == state
+    if metric == "overlap":            # the Python engine reads whole-clip numbers the same way (it has no per-frame curve)
+        t = {k: v for k, v in TABLE3.items() if k != "curves"}
+        assert R.evaluate(d, t)["rows"][0]["cells"][0]["status"] == state
+    if limit is None:
+        assert "fails" not in res["counts"][0]          # the counts keep their older shape unless a target has a hard limit
+    else:
+        assert res["counts"][0]["fails"] == (state == "fails")
+
+
+@needs_node
+def test_a_failing_per_frame_metric_reports_its_worst_frame_and_value():
+    c = js("R.evaluate(p.d, p.t)", {"d": rule(GAP, 30, 40), "t": TABLE3})["rows"][0]["cells"][0]
+    assert (c["worst_frame"], c["worst_value"], c["value"], c["limit"]) == (2, 45.4, 45.4, 40)
+
+
+@needs_node
+def test_report_json_gains_only_the_new_key_passing_targets():
+    d = {"rules_version": 1, "interaction_type": "handshake", "rules": [rule(GAP, 30, 40)["rules"][0], {**rule("overlap", 5, 15)["rules"][0], "id": "r2"}]}
+    v = js("R.verdicts(p.d, p.t)[0]", {"d": d, "t": TABLE3})
+    assert v["column"] == "a" and v["counts"] == {"meets_target": 0, "does_not_meet_target": 1, "fails": 1, "not_evaluated": 0}
+    assert [(x["metric"], x["state"], x["worst_frame"]) for x in v["targets"]] == [(GAP, "fails", 2), ("overlap", "does not meet target", None)]
+    rec = {"clip_id": "377", "variant": "gmr", "result": {"meta": {"n_frames": 141}}, "tags": {}}
+    new = {**rec, "passing_targets": v}                                                      # what the export writes (see 47_results_page.js)
+    assert all(new[k] == rec[k] for k in rec) and set(new) - set(rec) == {"passing_targets"}   # every existing key is unchanged

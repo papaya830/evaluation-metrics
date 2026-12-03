@@ -12,7 +12,7 @@ function cellText(c) {
   if (c.status === "not evaluated") return null;
   return c.share ? fmt(c.value) + "% of window" : fmt(c.value);
 }
-const statusChip = (c) => c.status === "met" ? st_chip("met", "met") : c.status === "not met" ? st_chip("notmet", "not met") : st_chip("todo", "not evaluated", c.reason);
+const statusChip = (c) => c.status === "met" ? st_chip("met", "Meets target", "Meets target") : c.status === "not met" ? st_chip("notmet", "Does not meet target", "Does not meet target") : c.status === "fails" ? st_chip("fails", "Fails", "Fails: past the hard limit") : st_chip("todo", "not evaluated", c.reason);
 // rules x candidates; below it "rules met N of M" per candidate and one reason line per distinct not-evaluated reason
 function rulesResultTable(t, res) {
   const n = t.columns.length, style = colsStyle(n), out = h("div", {});
