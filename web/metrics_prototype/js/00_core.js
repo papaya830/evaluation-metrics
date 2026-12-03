@@ -3,6 +3,7 @@
 const CONFIG = Object.assign({}, window.EM_CONFIG.theme, window.EM_CONFIG.tabs, window.EM_CONFIG.metrics, { viewer: window.EM_CONFIG.viewer });
 const HEADLINE = CONFIG.headline;   // page-side headline rows (registry keys) per interaction type: config/metrics.json
 const DATA = window.EM_DATA.data;
+const DEMO = window.EM_DEMO || null;   // set only in the demo build (demo.js): the menus are narrowed to configs/demo.yaml
 const BUILDER_SPEC = window.EM_DATA.spec;
 const PRESETS = window.EM_DATA.presets;   // web/presets/*.json, embedded at build time
 

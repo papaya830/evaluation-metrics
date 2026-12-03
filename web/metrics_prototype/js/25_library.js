@@ -87,7 +87,7 @@ function renderLibrary() {
     h("p", { class: "small muted", text: "Every clip belongs to one interaction type. Browse the defaults, add your own, and edit what each type measures." }),
     h("div", { class: "dgrid" }, h("div", { class: "panel" },
       h("div", { class: "wcard" }, h("h3", { text: "Default interaction types" }), types.filter((x) => !x.based_on).map(libraryRow)),
-      h("div", { class: "wcard" }, h("h3", { text: "Your interaction types" }), mine.length ? mine.map(libraryRow) : h("p", { class: "small muted", text: "None yet." }),
+      DEMO ? h("p", { class: "small muted", text: "Not in this demo: " + DEMO.not_in_demo.join(", ") + "." }) : h("div", { class: "wcard" }, h("h3", { text: "Your interaction types" }), mine.length ? mine.map(libraryRow) : h("p", { class: "small muted", text: "None yet." }),
         st.add ? addForm() : h("button", { onclick: () => { st.add = { name: "", base: shippedTypes()[0].id, msg: "" }; render(); } }, "Add interaction type"))),
       h("div", { class: "panel" }, libraryDetail(ty))));
 }

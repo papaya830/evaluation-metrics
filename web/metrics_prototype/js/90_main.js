@@ -16,4 +16,4 @@ function render() {
 if (shown().length) { st.clip = shown()[0].clip_id; }
 window.addEventListener("hashchange", () => { if (st.vw) st.vw.play = false; render(); });
 if (DATA) render();
-if (SERVED) refreshLibrary();
+if (SERVED && !DEMO) refreshLibrary();   // the demo keeps the menu of build time

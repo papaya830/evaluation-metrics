@@ -58,7 +58,7 @@ function exportModel(m) {
 const csvOf = (em) => (rs().layout === "table" ? tableCsv : longCsv)(em.runs, em.rows);
 function flaggedOf(em, m) {
   const v = vw();
-  return em.sel.flatMap((x) => { const f = flagsOf({ ...v, from: x.i + 1, replay: "hand_gap" }), c = x.run && x.run.t.curves.candidates[x.run.t.columns[x.run.col]], fps = x.run && runWin(x.run).fps;   // each run at its own frame rate
+  return em.sel.flatMap((x) => { const f = flagsOf({ ...v, from: x.i + 1, replay: "hand_gap" }), c = x.run && x.run.t.curves && x.run.t.curves.candidates[x.run.t.columns[x.run.col]], fps = x.run && runWin(x.run).fps;   // each run at its own frame rate
     return f.flags.map((fr) => ({ run: runMeta(x), metric: "Hand gap", frame: fr, time_s: (fr / fps).toFixed(3), value: c.values[fr] })); });
 }
 async function exportFiles(m) {

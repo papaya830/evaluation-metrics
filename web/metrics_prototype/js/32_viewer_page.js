@@ -6,11 +6,12 @@ const modeName = (id) => (DATA.viewer.modes.find((m) => m.id === id) || {}).name
 const policyName = (p) => p || DATA.viewer.policies.none;
 
 function vw() {
+  if (DEMO && st.vw && st.vw.type !== st.type) st.vw = null;   // the demo follows the type picked on Library / Rules
   if (!st.vw) {
-    const t0 = shown()[0], cols = t0 ? t0.columns : [];
+    const t0 = (DEMO && st.type && shown().find((x) => x.header.scenario === baseOf(typeById(st.type)))) || shown()[0], cols = t0 ? t0.columns : [];
     const tile = (kind, o) => ({ kind, editing: false, src: DATA.library.sources[0], type: t0 ? t0.header.scenario : "", clip: t0 ? t0.clip_id : "", method: cols[0] || "", mode: "kinematic", policy: "", ...o });
-    st.vw = { count: 3, panel: false, frame: 0, play: false, speed: 1, only: true, loop: false, replay: "hand_gap", from: 2,
-              tiles: [tile("human"), tile("robot"), tile("robot", { method: cols[1] || cols[0] || "" }), tile(null)] };   // 1 human reference, 2 and 3 the two kinematic runs of the first clip
+    st.vw = { type: st.type, count: 3, panel: false, frame: 0, play: false, speed: 1, only: true, loop: false, replay: "hand_gap", from: 2,
+              tiles: DEMO ? [...DEMO.viewer.defaults.map((d) => (d === "human" ? tile("human") : tile("robot", { method: d }))), tile(null)] : [tile("human"), tile("robot"), tile("robot", { method: cols[1] || cols[0] || "" }), tile(null)] };   // 1 human reference, 2 and 3 the two kinematic runs of the first clip
   }
   return st.vw;
 }
@@ -83,7 +84,7 @@ function tileView(r, i) {
   } else if (tl.editing) {
     const clips = ty ? ty.clips.map((c) => [c.clip, "Clip " + c.clip]) : [];
     body = h("div", {}, sel("Motion capture source", "src", DATA.library.sources.map((s) => [s, s])),
-      h("div", { class: "fld" }, h("label", { text: "Interaction type" }), h("select", { "aria-label": "Interaction type of viewer " + (i + 1), onchange: (e) => { tl.type = e.target.value; const c = typeById(tl.type).clips; tl.clip = c.length ? c[0].clip : ""; render(); } },
+      h("div", { class: "fld" }, h("label", { text: "Interaction type" }), h("select", { "aria-label": "Interaction type of viewer " + (i + 1), onchange: (e) => { tl.type = e.target.value; const c = typeById(tl.type).clips; tl.clip = c.length ? c[0].clip : ""; if (DEMO) r.tiles.forEach((x) => { x.type = tl.type; x.clip = tl.clip; }); render(); } },
         types.map((x) => h("option", { value: x.id, selected: x.id === tl.type }, x.name)))),
       sel("Clip", "clip", clips),
       tl.kind === "robot" ? [sel("Retargeting method", "method", methodOptions().map((m) => [m, methodLabel(m)])),
@@ -93,9 +94,9 @@ function tileView(r, i) {
   } else {
     const run = runOf(tl);
     body = h("div", {}, h("p", { class: "small muted", text: tileSummary(tl) }),
-      h("div", { class: "vpane", style: "background:" + color }, tl.kind === "human" ? ["Human mocap (the reference)", h("br"), "video placeholder"]
+      DEMO && demoPane(tl, i, color) || h("div", { class: "vpane", style: "background:" + color }, tl.kind === "human" ? ["Human mocap (the reference)", h("br"), "video placeholder"]
         : ["Viewer " + (i + 1), h("br"), candName(tl.method) + " · " + modeName(tl.mode).toLowerCase(), h("br"), run ? "video placeholder" : "no data for this run"]),
-      h("p", { class: "small muted", text: tl.kind === "human" ? "What the people actually did. Placeholder." : "What the robots did, same moment. Placeholder." }));
+      h("p", { class: "small muted", text: tl.kind === "human" ? "What the people actually did." + (DEMO ? "" : " Placeholder.") : "What the robots did, same moment." + (DEMO ? "" : " Placeholder.") }));
   }
   return h("div", { class: "wcard" }, head, body);
 }
@@ -121,6 +122,7 @@ function timeline(r, g, fl) {
 function vsync() {   // update the moving parts without redrawing, so the slider keeps its focus
   const r = vw(), v = ui.v; if (!v) return;
   const f = Math.round(r.frame);
+  if (DEMO) demoFrames(f);
   v.scrub.value = String(f); v.play.textContent = r.play ? "Pause" : "Play"; v.head.style.left = v.pct(f);
   v.text.textContent = v.g.n ? "Frame " + f + " of " + v.g.n + " frames · " + (f / v.g.fps).toFixed(2) + " s" : "";
   if (ui.gapNow) ui.gapNow.textContent = gapNow(r, f);

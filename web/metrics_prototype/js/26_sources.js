@@ -16,11 +16,11 @@ function renderSources() {
   fill();
   return h("div", { class: "dgrid" }, h("div", { class: "panel" },
     h("div", { class: "wcard" }, h("div", { class: "fld" }, h("label", { text: "Motion capture source" }), h("select", { "aria-label": "Motion capture source", onchange: (e) => { s.source = e.target.value; render(); } },
-      DATA.sources.map((x) => h("option", { value: x.name, selected: x.name === s.source }, x.name)), h("option", { value: OTHER, selected: s.source === OTHER }, OTHER))),
+      DATA.sources.map((x) => h("option", { value: x.name, selected: x.name === s.source }, x.name)), DEMO ? null : h("option", { value: OTHER, selected: s.source === OTHER }, OTHER))),
       info ? h("div", { class: "callout" }, h("b", { text: "Filled in for " + info.name }), h("br"), info.skeleton + " · " + info.fps + " frames per second", h("br"), h("span", { class: "small muted", text: info.basis }))
         : h("p", { class: "small muted", text: "Not listed in the repo: choose \"Other\" below to describe it." }),
       h("p", { class: "small muted", text: "Read-only: the sources come from configs/data_sources.yaml. Adding or editing a source is not built yet." })),
-    h("div", { class: "wcard" }, h("h3", { text: "If you choose \"Other\"" }),
+    DEMO ? null : h("div", { class: "wcard" }, h("h3", { text: "If you choose \"Other\"" }),
       h("div", { class: "fld" }, h("label", { text: "What is this source?" }), h("input", { type: "text", placeholder: "e.g. Lab capture, Oct 2026", "aria-label": "What is this source?" })),
       h("div", { class: "fld" }, h("label", { text: "Skeleton" }), h("select", { "aria-label": "Skeleton" }, ["22-joint body", "SMPL", "SMPL-X", "Other"].map((x) => h("option", { value: x }, x)))),
       h("div", { class: "fld" }, h("label", { text: "Frames per second" }), h("input", { type: "number", min: 1, step: "any", placeholder: "e.g. 30", "aria-label": "Frames per second" })),

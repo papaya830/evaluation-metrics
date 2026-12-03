@@ -48,7 +48,8 @@ function stepApplies(ty, r, t, live) {
     h("div", { class: "line" },
       h("div", { class: "fld" }, h("label", { text: "Motion capture source" }), h("select", { "aria-label": "Motion capture source", onchange: (e) => { r.source = e.target.value; r.clip = ""; render(); } },
         h("option", { value: "" }, "Any source"), DATA.library.sources.map((s) => h("option", { value: s, selected: s === r.source }, s)))),
-      h("div", { class: "fld" }, h("label", { text: "Interaction type" }), h("input", { type: "text", list: "rl-types", value: ty.name, placeholder: "Search or choose", "aria-label": "Interaction type", onchange: pick }),
+      h("div", { class: "fld" }, h("label", { text: "Interaction type" }), DEMO ? h("select", { "aria-label": "Interaction type", onchange: (e) => { st.type = e.target.value; st.rl = null; render(); } }, types.map((x) => h("option", { value: x.id, selected: x.id === ty.id }, x.name)))
+        : h("input", { type: "text", list: "rl-types", value: ty.name, placeholder: "Search or choose", "aria-label": "Interaction type", onchange: pick }),
         h("datalist", { id: "rl-types" }, types.map((x) => h("option", { value: x.name })))),
       h("div", { class: "fld" }, h("label", { text: "Clip" }), h("select", { "aria-label": "Clip", onchange: (e) => { r.clip = e.target.value; render(); } },
         h("option", { value: "" }, "All matching clips"), clips.map((c) => h("option", { value: c.clip, selected: c.clip === r.clip }, "Clip " + c.clip))))),
@@ -110,7 +111,7 @@ function stepHolds(ty, r, t, live) {
     h("div", { class: "btns" }, [["any", "At any moment"], ["share", "At least a share of the window"]].map(([k, txt]) => h("button", { "aria-pressed": String(r.how === k), onclick: () => { r.how = k; render(); } }, txt))),
     r.how === "share" ? h("div", {}, st_chip("notmet", "not saved yet"), slider("Share of window", 1, 100, r.share, (v) => v + "%", (v) => { r.share = v; }, live), frames,
       h("p", { class: "small muted", text: "The scenario format has no share-of-window field yet, so this choice is not written to the file. evalkit would need a success.share_of_window value and the check that uses it." })) : null,
-    h("div", { class: "fld" }, h("label", { text: "Frames in a row" }), h("input", { type: "number", min: 1, step: 1, value: s.min_frames, "aria-label": "Frames in a row",
+    h("div", { class: "fld" }, h("label", { text: "Frames in a row" }), DEMO ? framesChoice(s, edit, live) : null, h("input", { hidden: !!DEMO, type: "number", min: 1, step: 1, value: s.min_frames, "aria-label": "Frames in a row",
       oninput: (e) => { const v = Number(e.target.value); if (Number.isInteger(v) && v >= 1) { edit({ min_frames: v }); live(); } } }), secs),
     h("p", { class: "sq", text: "How close must the hands stay?" }),
     slider("Success distance", 1, 100, Math.round(s.dist_m * 100), (v) => v + " cm", (v) => { edit({ dist_m: v / 100 }); }, live),

@@ -23,6 +23,7 @@ function stepMetrics(ty, r, t, live) {
 // ---- step 5: bring your own metrics ---------------------------------------------------------------------------------------------------
 const LEVEL = { matched: ["met", "matched"], confirm: ["guess", "please confirm"], needs: ["notmet", "needs you"] };
 function stepOwn(ty, r, t, live) {
+  if (DEMO) return card(5, "Bring your own metrics", "Not in this demo: it needs a metrics file of your own. The metric bank in step 4 is the menu.");
   const mine = CONFIG.bank.metrics.filter((m) => inScope(r.base, m)), words = (m) => [m.key, m.scope, keyName(m.key), ...m.aliases];
   const load = (text) => {
     const p = parseOwn(text);

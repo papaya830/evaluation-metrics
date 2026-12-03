@@ -1,0 +1,94 @@
+"""Render the demo's replay frames (headless MuJoCo, EGL) from data/common/<clip>_<method>.npz. Read-only on the inputs.
+
+One JPEG per frame, at the run's OWN frame count (nothing stretched or dropped), same size and camera for every viewer of a clip.
+Robots: qpos_r1/qpos_r2 on the G1 model, as stored (no smoothing, no floor change). Human: stick figure from pos_h1/pos_h2.
+Usage: MUJOCO_GL=egl python tools/render_demo_frames.py --out site/demo_frames [--npz-dir data/common]
+Writes <out>/<clip>/<run>/<NNNN>.jpg and <out>/frames.json ({clip: {run: {n_frames, fps, size}}}).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+
+os.environ.setdefault("MUJOCO_GL", "egl")
+import mujoco  # noqa: E402
+import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
+
+G1_XML = Path.home() / "isaac/GMR/assets/unitree_g1/g1_mocap_29dof.xml"
+RUNS = {"377": ("gmr", "omni"), "1137": ("gmr", "omni")}
+SIZE = (480, 270)
+HUMAN_PARENT = [-1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 12, 13, 14, 16, 17, 18, 19]    # SMPL 22-joint tree
+HUMAN_RGBA = {1: [0.35, 0.35, 0.38, 1], 2: [0.6, 0.6, 0.64, 1]}
+CAM = dict(distance=3.0, azimuth=180.0, elevation=-8.0, lookat_z=0.75)
+
+
+def build_model():
+    spec = mujoco.MjSpec.from_file(str(G1_XML))
+    spec.attach(mujoco.MjSpec.from_file(str(G1_XML)), prefix="r2_", frame=spec.worldbody.add_frame())
+    spec.visual.global_.offwidth, spec.visual.global_.offheight = max(SIZE[0], 640), max(SIZE[1], 480)
+    return spec.compile()
+
+
+def free_adr(model):
+    return [int(model.jnt_qposadr[j]) for j in range(model.njnt) if model.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE]
+
+
+def add_bones(scene, joints, rgba):
+    for c, p in enumerate(HUMAN_PARENT):
+        if p < 0 or scene.ngeom >= scene.maxgeom:
+            continue
+        g = scene.geoms[scene.ngeom]
+        mujoco.mjv_initGeom(g, mujoco.mjtGeom.mjGEOM_CAPSULE, np.zeros(3), np.zeros(3), np.zeros(9), np.array(rgba, dtype=np.float32))
+        mujoco.mjv_connector(g, mujoco.mjtGeom.mjGEOM_CAPSULE, 0.03, joints[p], joints[c])
+        scene.ngeom += 1
+
+
+def save(renderer, out, k):
+    Image.fromarray(renderer.render()).save(out / f"{k:04d}.jpg", quality=82)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--npz-dir", default="data/common")
+    a = ap.parse_args(argv)
+    out = Path(a.out)
+    model = build_model()
+    data, adr = mujoco.MjData(model), free_adr(model)
+    renderer = mujoco.Renderer(model, SIZE[1], SIZE[0])
+    cam = mujoco.MjvCamera()
+    cam.distance, cam.azimuth, cam.elevation = CAM["distance"], CAM["azimuth"], CAM["elevation"]
+    index = {}
+    for clip, methods in RUNS.items():
+        npz = {m: np.load(Path(a.npz_dir) / f"{clip}_{m}.npz", allow_pickle=True) for m in methods}
+        mid = np.mean([(d["qpos_r1"][:, :2] + d["qpos_r2"][:, :2]).mean(0) / 2 for d in npz.values()], axis=0)
+        cam.lookat[:] = [mid[0], mid[1], CAM["lookat_z"]]     # one fixed camera per clip, shared by every viewer
+        index[clip] = {}
+        for m, d in npz.items():
+            fold = out / clip / m
+            fold.mkdir(parents=True, exist_ok=True)
+            for k in range(d["qpos_r1"].shape[0]):
+                data.qpos[adr[0]:adr[0] + 36], data.qpos[adr[1]:adr[1] + 36] = d["qpos_r1"][k], d["qpos_r2"][k]
+                mujoco.mj_forward(model, data)
+                renderer.update_scene(data, camera=cam)
+                save(renderer, fold, k)
+            index[clip][m] = {"n_frames": int(d["qpos_r1"].shape[0]), "fps": float(d["fps"]), "size": list(SIZE), "kind": "robot render"}
+        hm = max(npz, key=lambda m: npz[m]["pos_h1"].shape[0])    # the human has its own length: use the longest copy, drop nothing
+        d = npz[hm]
+        fold = out / clip / "human"
+        fold.mkdir(parents=True, exist_ok=True)
+        for k in range(d["pos_h1"].shape[0]):
+            renderer.update_scene(mujoco.MjData(model), camera=cam)
+            add_bones(renderer.scene, d["pos_h1"][k], HUMAN_RGBA[1])
+            add_bones(renderer.scene, d["pos_h2"][k], HUMAN_RGBA[2])
+            save(renderer, fold, k)
+        index[clip]["human"] = {"n_frames": int(d["pos_h1"].shape[0]), "fps": float(d["fps"]), "size": list(SIZE), "kind": f"stick figure from joints ({hm} file)"}
+    (out / "frames.json").write_text(json.dumps(index, indent=1))
+    print(json.dumps({c: {r: v["n_frames"] for r, v in rs.items()} for c, rs in index.items()}))
+
+
+if __name__ == "__main__":
+    main()

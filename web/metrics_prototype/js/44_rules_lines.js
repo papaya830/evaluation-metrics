@@ -23,6 +23,7 @@ const unitOf = (ty, r, key) => { const row = RulesCore.metricRows(rlTable(ty, r)
 
 // ---- step 6 ---------------------------------------------------------------------------------------------------------------------
 function stepLines(ty, r, t, live) {
+  if (DEMO) return stepLinesDemo(ty, r, t, live);
   const doc = linesDoc(ty), choices = lineChoices(ty, r), f = r.f, tab = rlTable(ty, r), preset = presetOf(ty);
   const better = (key) => (choices.find((x) => x.key === key) || {}).better === "higher" ? "at_least" : "at_most";   // "good means" starts from the metric's own direction
   if (!choices.some((x) => x.key === f.metric)) { f.metric = choices.length ? choices[0].key : ""; f.must_be = better(f.metric); }
