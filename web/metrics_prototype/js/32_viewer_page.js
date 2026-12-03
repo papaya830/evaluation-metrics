@@ -77,8 +77,20 @@ function gapStats(s, lim) {
   const frames = Array.from({ length: Math.max(0, Math.min(s.to, s.vals.length) - s.from) }, (_, k) => s.from + k);
   return { flags: frames.filter((f) => s.vals[f] > lim), worst: frames.reduce((b, f) => (b === null || s.vals[f] > s.vals[b] ? f : b), null) };
 }
+// The "Show me where" list: the metrics chosen for this type on Rules step 4. The hand gap (and how far it is from the human's) have per-frame values; every other
+// chosen metric is listed too and says "no per-frame values". Before anything is chosen the config list is shown.
+function replayOptions(r) {
+  const rob = r.tiles.find((x) => x.kind === "robot"), ty = rob && typeById(rob.type), ticked = ty ? tickedFor(ty) : [], cfg = CONFIG.viewer.replay, out = [];
+  CONFIG.bank.metrics.filter((m) => !m.physical && !m.unavailable && ticked.includes(m.scope)).forEach((m) => {
+    if (m.scope === "hand_gap") { out.push(cfg.find((x) => x.id === "hand_gap"), cfg.find((x) => x.id === "far_human")); return; }
+    const id = CONFIG.viewer.replayOf[m.key] || "m:" + m.key, known = cfg.find((x) => x.id === id);
+    out.push(known ? { ...known, perFrame: false } : { id, label: keyName(m.key) + " is flagged", perFrame: false });
+  });
+  return out.length ? out : cfg;
+}
+const replaySpec = (r) => replayOptions(r).find((x) => x.id === r.replay) || { id: r.replay, perFrame: false };
 function flagsOf(r) {
-  const run = runOf(r.tiles[r.from - 1] || {}), spec = CONFIG.viewer.replay.find((x) => x.id === r.replay);
+  const run = runOf(r.tiles[r.from - 1] || {}), spec = replaySpec(r);
   if (!spec.perFrame) return { flags: [], worst: null, note: "The loaded data has no per-frame values for this metric yet." };
   if (!run || !run.t.curves) return { flags: [], worst: null, note: "No per-frame gap curve is loaded for that viewer's clip." };
   const cv = run.t.curves, vals = cv.candidates[run.t.columns[run.col]] && cv.candidates[run.t.columns[run.col]].values;
@@ -181,7 +193,7 @@ function replayCard(r, fl) {
   const run = runOf(r.tiles[r.from - 1] || {});
   return h("div", { class: "wcard" }, h("h2", { text: "2 · Replay one metric" }), h("div", { class: "line" },
     h("div", { class: "fld" }, h("label", { text: "Show me where" }), h("select", { "aria-label": "Show me where", onchange: (e) => { r.replay = e.target.value; render(); } },
-      CONFIG.viewer.replay.map((x) => h("option", { value: x.id, selected: x.id === r.replay }, x.label)))),
+      replayOptions(r).map((x) => h("option", { value: x.id, selected: x.id === r.replay }, x.label + (x.perFrame ? "" : " (no per-frame values)"))))),
     h("div", { class: "fld" }, h("label", { text: "Jump using the flags of" }), h("select", { "aria-label": "Jump using the flags of", disabled: !robots.length, onchange: (e) => { r.from = Number(e.target.value); render(); } },
       robots.map(([, i]) => h("option", { value: i + 1, selected: i + 1 === r.from }, "Viewer " + (i + 1))))),
     h("button", { disabled: fl.worst === null, onclick: jump }, "Jump to worst frame")),
@@ -225,7 +237,7 @@ function summaryPanel(r) {
     h("p", { class: "small muted", text: "Each viewer's values next to the lines you set on the Rules page. Human mocap viewers are the reference and are not scored." }),
     s.robots.length ? null : h("p", { class: "small", text: "No retargeted robot viewer yet. Choose \"Retargeted robot\" in a viewer to see its metrics here." }),
     s.robots.length ? h("div", { class: "grid small", style }, h("span"), s.robots.map((x) => h("span", {}, h("b", { text: "Viewer " + (x.i + 1) }), h("br"), candName(x.tl.method) + " · " + modeName(x.tl.mode).toLowerCase(), h("br"), s.tally(x)))) : null,
-    s.groups.flatMap((g) => [h("p", { class: "glabel", text: g.title }), ...g.rows.map((row) => h("button", { class: "grid row clickable", style, title: "replay this metric", onclick: () => { const id = CONFIG.viewer.replayOf[row.key]; if (id) { r.replay = id; render(); } } },
+    s.groups.flatMap((g) => [h("p", { class: "glabel", text: g.title }), ...g.rows.map((row) => h("button", { class: "grid row clickable", style, title: "replay this metric", onclick: () => { const id = /^hand_gap/.test(row.metric || row.key) ? "hand_gap" : CONFIG.viewer.replayOf[row.key] || "m:" + (row.metric || row.key); if (replayOptions(r).some((x) => x.id === id)) { r.replay = id; render(); } } },
       h("span", {}, displayName(row), h("br"), h("span", { class: "small muted", text: s.lineText(row) })),
       s.robots.map((x) => { const c = s.cell(x, row); return h("span", {}, h("span", { class: "mono", text: c.v }), " ", st_chip(...c.chip)); })))]),
     h("p", { class: "glabel", text: "Physical (physics runs only)" }), h("p", { class: "small muted", text: "Placeholder: no physics results exist yet, so nothing is shown here." }));
@@ -233,7 +245,8 @@ function summaryPanel(r) {
 
 // ---- the tab ----------------------------------------------------------------------------------------------------------------------
 function renderViewer() {
-  const r = vw(), g = geometry(r), fl = flagsOf(r);
+  const r = vw(); { const o = replayOptions(r); if (!o.some((x) => x.id === r.replay)) r.replay = o[0].id; }
+  const g = geometry(r), fl = flagsOf(r);
   ui = {};
   const setup = h("div", { class: "wcard" }, h("div", { class: "line" },
     h("div", { class: "fld" }, h("span", { text: "How many viewers" }), h("div", { class: "btns", role: "group", "aria-label": "How many viewers" }, VIEWER_COUNTS.map((n) => h("button", { "aria-pressed": String(r.count === n), onclick: () => { r.count = n; if (r.from > n) r.from = 2; render(); } }, String(n))))),

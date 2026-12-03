@@ -19,7 +19,8 @@ function sv(tag, attrs, ...kids) {
   for (const c of kids) { if (c) e.append(c); }
   return e;
 }
-const route = () => (CONFIG.tabs.some(([id]) => "#" + id === location.hash) ? location.hash.slice(1) : CONFIG.tabs[0][0]);   // the first tab is the landing page
+// hiddenTabs (config/tabs.json) are not in the tab bar and nothing links to them; their #hash route still works. To bring one back, move its entry into "tabs".
+const route = () => ([...CONFIG.tabs, ...(CONFIG.hiddenTabs || [])].some(([id]) => "#" + id === location.hash) ? location.hash.slice(1) : CONFIG.tabs[0][0]);   // the first tab is the landing page
 
 const st_chip = (kind, text, title) => h("span", { class: "chip st-" + kind, title: title || null, text });
 const candSpan = (t, i, text, extra) => { const e = h("span", { class: (i === st.method ? "sel " : "") + (extra || ""), text }); e.style.color = candColor(t.columns[i]); return e; };

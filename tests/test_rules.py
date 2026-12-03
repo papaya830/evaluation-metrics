@@ -180,6 +180,6 @@ def test_rules_tab_renders_the_steps_and_the_define_tab_keeps_its_note(tmp_path,
     txt = res["rootText"]
     for s in ("Applies to 1 clip: 377 (InterHuman).", "Scenario file this page writes", "Export scenario and rules", "Load a preset", "Preview on clip 377", "Built-in v1 rule (guessed thresholds)"):
         assert s in txt, s
-    assert [x[2] for x in res["tabs"]][:3] == ["Library", "Define success", "Rules"]
+    assert [x[2] for x in res["tabs"]][:2] == ["Library", "Rules"]
     define = _run_page(tmp_path, report, hash_="#define")
     assert "Rules here are evaluated in the page; they do not change report.json" in define["rootText"]

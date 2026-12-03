@@ -203,8 +203,8 @@ def test_charts_tab_one_panel_per_headline_row_dot_for_zero_and_na_for_not_run(t
 def test_viewer_tab_starts_with_a_human_and_two_robot_viewers_and_a_collapsed_summary(tmp_path, report):
     res = _run_page(tmp_path, report, hash_="#viewer")
     assert res["barClass"] == 0 and res["role"] == "tabpanel"
-    assert [x[0] for x in res["tabs"]] == ["tab"] * 5 and [x[2] for x in res["tabs"]] == ["Library", "Define success", "Rules", "Viewer", "Results"]
-    assert [x[1] for x in res["tabs"]] == ["false", "false", "false", "true", "false"]
+    assert [x[0] for x in res["tabs"]] == ["tab"] * 4 and [x[2] for x in res["tabs"]] == ["Library", "Rules", "Viewer", "Results"]      # Define success is hidden (config/tabs.json hiddenTabs)
+    assert [x[1] for x in res["tabs"]] == ["false", "false", "true", "false"]
     txt = res["rootText"]
     for s_ in ("Viewer 1", "Human mocap", "Viewer 2", "Viewer 3", "Retargeted robot", "InterHuman · Handshake · clip 377 · GMR · Kinematic replay · No policy (kinematic replay)",
                "InterHuman · Handshake · clip 377 · OmniRetarget", "2 · Replay one metric", "Report details"):
@@ -384,7 +384,7 @@ def test_each_viewers_flags_and_worst_frame_use_that_runs_own_window(tmp_path):
 @needs_node
 def test_define_success_tab_has_a_continue_button(tmp_path, report):
     res = _run_page(tmp_path, report, hash_="#define")
-    assert [x[2] for x in res["tabs"]] == ["Library", "Define success", "Rules", "Viewer", "Results"] and [x[1] for x in res["tabs"]] == ["false", "true", "false", "false", "false"]
+    assert [x[2] for x in res["tabs"]] == ["Library", "Rules", "Viewer", "Results"] and [x[1] for x in res["tabs"]] == ["false"] * 4      # hidden tab: still routable by its #hash, no tab selected
     for s in ("Preview: does not save or change any scenario file", "Choices do not change the report numbers yet.", "Use defaults and continue to Viewer"):
         assert s in res["rootText"]
 

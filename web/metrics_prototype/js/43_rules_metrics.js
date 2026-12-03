@@ -6,6 +6,7 @@ function stepMetrics(ty, r, t, live) {
   const pill = (m) => {
     const b = h("button", { class: "mpill pick", "aria-pressed": String(r.ticked.includes(m.scope)), onclick: () => {
       r.ticked = r.ticked.includes(m.scope) ? r.ticked.filter((x) => x !== m.scope) : [...r.ticked, m.scope];
+      if (st.rs) st.rs.on = null;   // Results follows the ticks made here
       b.setAttribute("aria-pressed", String(r.ticked.includes(m.scope))); live(); } }, keyName(m.key));
     return b;
   };
