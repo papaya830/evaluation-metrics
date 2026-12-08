@@ -127,7 +127,7 @@ def test_block_fall_time_marks_and_values(setup):
     assert cf["robot1"]["floor_force_peak_n"] == pytest.approx(10.0) and cf["robot2"]["floor_force_peak_n"] == pytest.approx(50.0)
     assert set(b["not_available"]) == {"contact_force_profile", "terrain_adaptation", "object_displacement_error"}
     assert all(v["status"] == "not_available" and v["reason"] for v in b["not_available"].values())
-    assert b["source"]["run_id"] == "r1" and b["source"]["smplx_stand_in"] is True and b["source"]["reference_sha256"] and not b["source"]["root_pinned"]
+    assert b["source"]["retargeter"] == "gmr" and b["source"]["controller"] == "pd" and b["source"]["run_id"] == "r1" and b["source"]["smplx_stand_in"] is True and b["source"]["reference_sha256"] and not b["source"]["root_pinned"]
     json.dumps(b)                                                                                  # the whole block must be JSON
 
 
@@ -142,9 +142,34 @@ def test_no_fall_means_nothing_is_marked(setup):
 
 def test_text_shows_fall_time_beside_interaction_metrics_and_marks(setup):
     scn = load_scenario("handshake")
-    res = {"physics_ib": IP.physics_block(setup.ref, setup.out, setup.d / "g1.xml", CFG, scn, kin_result())}
+    res = {"physics_ib": {"pd": IP.physics_block(setup.ref, setup.out, setup.d / "g1.xml", CFG, scn, kin_result())}}
     text = IP.physics_text([SimpleNamespace(clip_id="999", variant="ib_gmr", result=res)])
     assert "first fall (either robot): 0.100 s" in text and "INTERACTION METRICS beside the fall time (first fall 0.100 s" in text
     assert "AFTER A FALL: 8 of 9 window frames" in text and "STAND-IN" in text and "r1" in text
     assert "contact_force_profile: not available:" in text and "contact force symmetry: not_computed" in text
     assert IP.physics_text([SimpleNamespace(clip_id="9", variant="x", result={})]) == ""
+
+
+def test_attach_outcomes_keys_by_controller_and_matches_by_reference(setup):
+    from evalkit.adapters.ib_outcome import OUTCOME_SCHEMA  # noqa: F401
+    other = write_outcome(setup.tmp / "yahmp_out")
+    (other / "reference.json").write_bytes((setup.d / "reference.json").read_bytes())
+    con = sqlite3.connect(other / "run.sqlite3")
+    man = json.loads(con.execute("select manifest from run").fetchone()[0]); man["setup"]["controller"] = {"name": "yahmp", "settings": {}}
+    con.execute("update run set manifest = ?", (json.dumps(man),)); con.commit(); con.close()
+    rec = SimpleNamespace(clip_id="999", variant="ib_gmr", profile="anatomical", result=kin_result())
+    n = IP.attach_outcomes([rec], [setup.ref], [(setup.out, setup.d / "g1.xml"), (other, setup.d / "g1.xml")], lambda p: CFG, lambda c: load_scenario("handshake"))
+    assert n == 2 and sorted(rec.result["physics_ib"]) == ["pd", "yahmp"]
+    text = IP.physics_text([rec])
+    assert text.count("PHYSICS  (InteractionBench outcome") == 2 and "controller yahmp" in text and "controller pd" in text
+    twice = SimpleNamespace(clip_id="999", variant="ib_gmr", profile="anatomical", result=kin_result())
+    with pytest.raises(AdapterError, match="two outcomes with the controller"):
+        IP.attach_outcomes([twice], [setup.ref], [(setup.out, setup.d / "g1.xml"), (setup.out, setup.d / "g1.xml")], lambda p: CFG, lambda c: load_scenario("handshake"))
+
+
+def test_an_outcome_of_another_reference_is_refused(setup):
+    stranger = write_outcome(setup.tmp / "stranger")
+    (stranger / "reference.json").write_text((setup.d / "reference.json").read_text().replace("0.9", "0.8"))
+    rec = SimpleNamespace(clip_id="999", variant="ib_gmr", profile="anatomical", result=kin_result())
+    with pytest.raises(AdapterError, match="matches none of the clips"):
+        IP.attach_outcomes([rec], [setup.ref], [(stranger, setup.d / "g1.xml")], lambda p: CFG, lambda c: load_scenario("handshake"))

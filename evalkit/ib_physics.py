@@ -250,7 +250,7 @@ def physics_block(ref_clip, run_dir, model_xml, cfg, scn, kin_result) -> dict:
     return {
         "source": {"run_id": out["run_id"], "outcome_dir": out["dir"], "database_sha256": out["database_sha256"], "setup_sha256": out["setup_sha256"],
                    "reference_sha256": ref_prov["reference"]["sha256"], "model_sha256": ref_prov["model"]["sha256"],
-                   "controller": ctl.get("name"), "controller_settings": ctl.get("settings"), "status": out["status"], "schema": out["schema"],
+                   "retargeter": retargeter_id(ref_clip), "controller": ctl.get("name"), "controller_settings": ctl.get("settings"), "status": out["status"], "schema": out["schema"],
                    "ticks": out["n_ticks"], "timestep_ns": out["timestep_ns"], "duration_s": out["duration_s"],
                    "kept_frames": ref_clip.n_frames, "max_sample_time_error_ms": info["max_sample_time_error_ms"],
                    "smplx_stand_in": ref_prov["smplx_stand_in"], "root_pinned": False},
@@ -262,21 +262,36 @@ def physics_block(ref_clip, run_dir, model_xml, cfg, scn, kin_result) -> dict:
     }
 
 
-def attach_outcomes(runs, clips, outcomes: dict, models: dict, cfg_for, scn_for) -> int:
-    """Set result['physics_ib'] on every run of a clip that has an outcome. outcomes: {clip_id: run folder}; models: {clip_id: model xml}.
-    cfg_for(profile) / scn_for(clip_id) give the robot config of the run's keypoint profile and the scenario. One physics pass per variant."""
-    by = {(str(c.clip_id), c.method): c for c in clips}
-    done, n = {}, 0
-    for r in runs:
-        cid = str(r.clip_id)
-        if cid not in outcomes:
-            continue
-        clip = by[(cid, r.variant)]
-        key = (cid, r.variant, r.profile)
-        if key not in done:
-            done[key] = physics_block(clip, outcomes[cid], models[cid], cfg_for(r.profile), scn_for(cid), r.result)
-        r.result["physics_ib"] = done[key]
-        n += 1
+def retargeter_id(clip: ClipData):
+    """The retargeter's own name from the reference's saved provenance (e.g. 'gmr', 'omni'); None if it is not recorded."""
+    prov = json.loads(clip.provenance)
+    return (((prov.get("reference") or {}).get("provenance") or {}).get("retargeter") or {}).get("identity", {}).get("name")
+
+
+def attach_outcomes(runs, clips, outcomes, cfg_for, scn_for) -> int:
+    """Set result['physics_ib'][controller] on every run whose clip the outcome belongs to. outcomes: [(run folder, model xml)].
+    An outcome belongs to the clip whose reference.json it carries (sha256 of the file), so several retargeters and several controllers of one
+    clip go into one report. The key is the controller's name from the outcome's own manifest ('pd', 'yahmp', ...); two outcomes with the same
+    controller for one clip are refused. cfg_for(profile) / scn_for(clip_id): the robot config of the run's keypoint profile and the scenario."""
+    n = 0
+    for run_dir, model_xml in outcomes:
+        sha = sha256_file(Path(run_dir) / "reference.json")
+        owners = [c for c in clips if json.loads(c.provenance)["reference"]["sha256"] == sha]
+        if not owners:
+            raise AdapterError(f"{run_dir}: its reference.json matches none of the clips given to the report")
+        for clip in owners:
+            blocks = {}
+            for r in runs:
+                if str(r.clip_id) != str(clip.clip_id) or r.variant != clip.method:
+                    continue
+                if r.profile not in blocks:
+                    blocks[r.profile] = physics_block(clip, run_dir, model_xml, cfg_for(r.profile), scn_for(str(clip.clip_id)), r.result)
+                ctl = blocks[r.profile]["source"]["controller"] or "unknown"
+                have = r.result.setdefault("physics_ib", {})
+                if ctl in have:
+                    raise AdapterError(f"clip {clip.clip_id} {clip.method}: two outcomes with the controller {ctl!r}")
+                have[ctl] = blocks[r.profile]
+                n += 1
     return n
 
 
@@ -288,52 +303,57 @@ def _f(x, nd=3, unit=""):
 def physics_text(runs) -> str:
     seen, out = set(), []
     for r in runs:
-        b = (r.result or {}).get("physics_ib")
-        if not b or (r.clip_id, r.variant) in seen:
-            continue
+        blocks = (r.result or {}).get("physics_ib") or {}
+        for b in ([] if (r.clip_id, r.variant) in seen else blocks.values()):
+            out.append(_physics_one(r, b))
         seen.add((r.clip_id, r.variant))
-        s, fl, it, tr, cf = b["source"], b["fall"], b["interaction"], b["tracking"], b["contact_force"]
-        ft = fl["first_fall_time_s"]
-        out += ["=" * 110, f"PHYSICS  (InteractionBench outcome, read from run.sqlite3)   clip {r.clip_id}  {r.variant}", "=" * 110,
-                f"run id {s['run_id']}; controller {s['controller']} {s['controller_settings']}; status {s['status']}; {s['ticks']} ticks of {s['timestep_ns'] / 1e6:g} ms "
-                f"({s['duration_s']:.2f} s); root NOT pinned; frames kept {s['kept_frames']} (nearest sampled tick, max time error {s['max_sample_time_error_ms']:.2f} ms)",
-                f"sha256: reference {s['reference_sha256'][:16]}, model {s['model_sha256'][:16]}, outcome database {s['database_sha256'][:16]}, setup {str(s['setup_sha256'])[:16]}"]
-        if s["smplx_stand_in"]:
-            out.append("WARNING SMPL-X STAND-IN: the human the retargeter used came from the python smplx package, not the Blender add-on; provisional.")
-        out += ["", "FALL", f"  rule A (headline): {RULE_A}", f"  rule B: {RULE_B}", f"  rule C: {RULE_C}"]
+    return "\n".join(out)
+
+
+def _physics_one(r, b) -> str:
+    out = []
+    s, fl, it, tr, cf = b["source"], b["fall"], b["interaction"], b["tracking"], b["contact_force"]
+    ft = fl["first_fall_time_s"]
+    out += ["=" * 110, f"PHYSICS  (InteractionBench outcome, read from run.sqlite3)   clip {r.clip_id}  {r.variant}  retargeter {s['retargeter']}  controller {s['controller']}", "=" * 110,
+            f"run id {s['run_id']}; controller {s['controller']} {s['controller_settings']}; status {s['status']}; {s['ticks']} ticks of {s['timestep_ns'] / 1e6:g} ms "
+            f"({s['duration_s']:.2f} s); root NOT pinned; frames kept {s['kept_frames']} (nearest sampled tick, max time error {s['max_sample_time_error_ms']:.2f} ms)",
+            f"sha256: reference {s['reference_sha256'][:16]}, model {s['model_sha256'][:16]}, outcome database {s['database_sha256'][:16]}, setup {str(s['setup_sha256'])[:16]}"]
+    if s["smplx_stand_in"]:
+        out.append("WARNING SMPL-X STAND-IN: the human the retargeter used came from the python smplx package, not the Blender add-on; provisional.")
+    out += ["", "FALL", f"  rule A (headline): {RULE_A}", f"  rule B: {RULE_B}", f"  rule C: {RULE_C}"]
+    for key in ("robot1", "robot2"):
+        f = fl[key]
+        out.append(f"  {key}: fell {'at ' + _f(f['time_s'], 3, ' s') if f['fell'] else 'never (rule A)'} | torso/pelvis on floor from {_f(f['torso_floor_contact_time_s'], 3, ' s')} | "
+                   f"rule C at {_f(f['pdf_rule_time_s'], 3, ' s')} | lowest pelvis {f['lowest_pelvis_m']:.3f} m")
+        out.append("     pelvis height (m) at 0.0 .. 1.0 s: " + " ".join(f"{v:.2f}" for v in f["pelvis_m_first_second"].values()))
+    out.append(f"  first fall (either robot): {_f(ft, 3, ' s')}" + ("" if ft is None else f" = frame {fl['first_fall_frame']} of {s['kept_frames']}"))
+    g = it["hand_gap_cm"]
+    out += ["", f"INTERACTION METRICS beside the fall time (first fall {_f(ft, 3, ' s')}; window {it['window_frames']} frames, {it['window_frames_after_first_fall']} of them at or after the fall)",
+            f"  hand gap, {g['definition']}, window mean (cm):",
+            f"     kinematic reference {_f(g['kinematic_reference_window_mean'], 1)} | physics output {_f(g['physics_window_mean'], 1)}"
+            f" | before the fall {_f(g['physics_window_mean_before_fall'], 1)} | after the fall {_f(g['physics_window_mean_after_fall'], 1)}",
+            f"     {g['mark'] or 'no window frame is after a fall'}",
+            f"  success: kinematic reference {it['success']['kinematic_reference']} | physics output: not available: {it['success']['physics']['reason']}"]
+    out += ["", "TRACKING ERROR (simulated robots against the kinematic reference)", f"  {tr['all_frames_after_a_fall'] if 'all_frames_after_a_fall' in tr else ''}",
+            "  robot | frames | MPJPE m | local pos m | global pos m | global yaw rad | joint RMS rad | large-angle share"]
+    for label, blk, nfr in (("all frames", tr["all_frames"], tr["frames_all"]), ("before first fall", tr.get("before_first_fall"), tr.get("frames_before_first_fall"))):
+        if not isinstance(blk, dict) or "status" in blk:
+            out.append(f"  {label}: not available ({(blk or {}).get('reason', 'no fall: same as all frames')})")
+            continue
         for key in ("robot1", "robot2"):
-            f = fl[key]
-            out.append(f"  {key}: fell {'at ' + _f(f['time_s'], 3, ' s') if f['fell'] else 'never (rule A)'} | torso/pelvis on floor from {_f(f['torso_floor_contact_time_s'], 3, ' s')} | "
-                       f"rule C at {_f(f['pdf_rule_time_s'], 3, ' s')} | lowest pelvis {f['lowest_pelvis_m']:.3f} m")
-            out.append("     pelvis height (m) at 0.0 .. 1.0 s: " + " ".join(f"{v:.2f}" for v in f["pelvis_m_first_second"].values()))
-        out.append(f"  first fall (either robot): {_f(ft, 3, ' s')}" + ("" if ft is None else f" = frame {fl['first_fall_frame']} of {s['kept_frames']}"))
-        g = it["hand_gap_cm"]
-        out += ["", f"INTERACTION METRICS beside the fall time (first fall {_f(ft, 3, ' s')}; window {it['window_frames']} frames, {it['window_frames_after_first_fall']} of them at or after the fall)",
-                f"  hand gap, {g['definition']}, window mean (cm):",
-                f"     kinematic reference {_f(g['kinematic_reference_window_mean'], 1)} | physics output {_f(g['physics_window_mean'], 1)}"
-                f" | before the fall {_f(g['physics_window_mean_before_fall'], 1)} | after the fall {_f(g['physics_window_mean_after_fall'], 1)}",
-                f"     {g['mark'] or 'no window frame is after a fall'}",
-                f"  success: kinematic reference {it['success']['kinematic_reference']} | physics output: not available: {it['success']['physics']['reason']}"]
-        out += ["", "TRACKING ERROR (simulated robots against the kinematic reference)", f"  {tr['all_frames_after_a_fall'] if 'all_frames_after_a_fall' in tr else ''}",
-                "  robot | frames | MPJPE m | local pos m | global pos m | global yaw rad | joint RMS rad | large-angle share"]
-        for label, blk, nfr in (("all frames", tr["all_frames"], tr["frames_all"]), ("before first fall", tr.get("before_first_fall"), tr.get("frames_before_first_fall"))):
-            if not isinstance(blk, dict) or "status" in blk:
-                out.append(f"  {label}: not available ({(blk or {}).get('reason', 'no fall: same as all frames')})")
-                continue
-            for key in ("robot1", "robot2"):
-                v = blk[key]
-                out.append(f"  {key} {label:17s}| {nfr:6d} | {v['mpjpe_m']:.3f} | {v['local_position_error_m']:.3f} | {v['global_position_error_m']:.3f} | "
-                           f"{v['global_yaw_error_rad']:.3f} | {v['joint_angle_rms_rad']:.3f} | {v['large_angle_ratio']:.3f}")
-        out.append(f"  AWD (PDF full, human unscaled, all frames): physics {tr['awd_m']['physics_awd_full']:.3f} m, kinematic reference {tr['awd_m']['kinematic_awd_full']:.3f} m")
-        out += ["", "CONTACT FORCE (N)", f"  {cf['definition']}"]
-        for key in ("robot1", "robot2"):
-            v = cf[key]
-            out.append(f"  {key}: floor force peak {v['floor_force_peak_n']:.0f} at {v['floor_force_peak_time_s']:.2f} s; mean vertical {_f(v['floor_vertical_mean_before_fall_n'], 0)} before the fall, "
-                       f"{_f(v['floor_vertical_mean_after_fall_n'], 0)} after; robot-robot peak {v['robot_robot_force_peak_n']:.1f}")
-        rr = cf["robot_robot"]
-        out += [f"  robot-robot contact: {rr['ticks_with_contact']} ticks; contact force symmetry: {rr['contact_force_symmetry']['status']} ({rr['contact_force_symmetry']['reason']})",
-                f"  joint effort clamped by the simulation (share of joint-ticks): robot1 {cf['joint_effort']['clamped_fraction'][0]:.3f}, robot2 {cf['joint_effort']['clamped_fraction'][1]:.3f}"]
-        if cf["after_a_fall"]:
-            out.append("  " + cf["after_a_fall"])
-        out += ["", "NOT AVAILABLE"] + [f"  {k}: not available: {v['reason']}" for k, v in b["not_available"].items()] + [""]
+            v = blk[key]
+            out.append(f"  {key} {label:17s}| {nfr:6d} | {v['mpjpe_m']:.3f} | {v['local_position_error_m']:.3f} | {v['global_position_error_m']:.3f} | "
+                       f"{v['global_yaw_error_rad']:.3f} | {v['joint_angle_rms_rad']:.3f} | {v['large_angle_ratio']:.3f}")
+    out.append(f"  AWD (PDF full, human unscaled, all frames): physics {tr['awd_m']['physics_awd_full']:.3f} m, kinematic reference {tr['awd_m']['kinematic_awd_full']:.3f} m")
+    out += ["", "CONTACT FORCE (N)", f"  {cf['definition']}"]
+    for key in ("robot1", "robot2"):
+        v = cf[key]
+        out.append(f"  {key}: floor force peak {v['floor_force_peak_n']:.0f} at {v['floor_force_peak_time_s']:.2f} s; mean vertical {_f(v['floor_vertical_mean_before_fall_n'], 0)} before the fall, "
+                   f"{_f(v['floor_vertical_mean_after_fall_n'], 0)} after; robot-robot peak {v['robot_robot_force_peak_n']:.1f}")
+    rr = cf["robot_robot"]
+    out += [f"  robot-robot contact: {rr['ticks_with_contact']} ticks; contact force symmetry: {rr['contact_force_symmetry']['status']} ({rr['contact_force_symmetry']['reason']})",
+            f"  joint effort clamped by the simulation (share of joint-ticks): robot1 {cf['joint_effort']['clamped_fraction'][0]:.3f}, robot2 {cf['joint_effort']['clamped_fraction'][1]:.3f}"]
+    if cf["after_a_fall"]:
+        out.append("  " + cf["after_a_fall"])
+    out += ["", "NOT AVAILABLE"] + [f"  {k}: not available: {v['reason']}" for k, v in b["not_available"].items()] + [""]
     return "\n".join(out)

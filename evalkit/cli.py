@@ -262,11 +262,12 @@ def _cmd_report(a) -> int:
     physics_part = ""
     if a.ib_outcome:
         from .ib_physics import attach_outcomes, physics_text
-        pairs = lambda items: dict(x.split("=", 1) for x in items)
-        outcomes, models = pairs(a.ib_outcome), pairs(a.ib_model)
-        if sorted(outcomes) != sorted(models):
-            raise SystemExit("--ib-outcome and --ib-model must be given for the same clip ids")
-        attach_outcomes(runs, clips, outcomes, models, lambda prof: cfg.with_profile(prof), lambda cid: scn[cid] if isinstance(scn, dict) else scn)
+        pairs = []
+        for item in a.ib_outcome:
+            if "," not in item:
+                raise SystemExit("--ib-outcome needs RUN_DIR,MODEL.xml")
+            pairs.append(tuple(item.split(",", 1)))
+        attach_outcomes(runs, clips, pairs, lambda prof: cfg.with_profile(prof), lambda cid: scn[cid] if isinstance(scn, dict) else scn)
         physics_part = physics_text(runs)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -462,9 +463,9 @@ def main(argv=None) -> int:
     rp.add_argument("--metrics", help="presets and/or registry keys, comma separated (default: quick): selected-metrics table, footers, plots")
     rp.add_argument("--only-selected", action="store_true", help="print only the selected-metrics table, warnings and footer (JSON/CSV stay complete)")
     rp.add_argument("--trim-human-tail", type=int, default=0, help="as in `convert`")
-    rp.add_argument("--ib-outcome", action="append", default=[], metavar="CLIP=RUN_DIR",
-                    help="add the physics section for clip CLIP from an InteractionBench outcome folder (run.sqlite3 + reference.json); repeatable")
-    rp.add_argument("--ib-model", action="append", default=[], metavar="CLIP=MODEL.xml", help="the MJCF the outcome's robots use (needed with --ib-outcome)")
+    rp.add_argument("--ib-outcome", action="append", default=[], metavar="RUN_DIR,MODEL.xml",
+                    help="add the physics section of an InteractionBench outcome folder (run.sqlite3 + reference.json) and the MJCF its robots use; it is matched to the clip "
+                         "whose reference.json it carries; repeatable (several retargeters, several controllers)")
     rp.add_argument("--expect-f1", default="gmr@0.2=0.586", metavar="METHOD@TAU=VALUE",
                     help="a REPORTED F1 to check against (default: the PDF's GMR F1 at 0.2 m); pass '' to skip")
     rp.set_defaults(fn=_cmd_report)
