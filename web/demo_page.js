@@ -43,15 +43,19 @@ function demoGap(x, f) {   // draw the gap of this pane's run at frame f
 // series the charts use. A physics pane (Brian's simulator run) says AFTER A FALL from the first fall on. If the viewer does not report ready within V3_WAIT_MS
 // (build missing, served from file://, no WebGL) the pane falls back to the rendered frames when there are some, else to a note.
 const V3_WAIT_MS = 15000;
-const v3Name = (tl) => { const V = DEMO.viewer3d; return V && tl.kind === "robot" && tl.method === V.method && V.replays[tl.clip] ? V.replays[tl.clip][tl.mode] || null : null; };
-const v3Info = (tl) => { const V = DEMO.viewer3d, r = V.runs && V.runs[tl.clip], f = frameInfo(tl); return r ? { kind: tl.mode === "physics" ? "physics run" : "kinematic reference", ...r } : f; };
+const v3Name = (tl) => {   // the replay of this viewer: V.replays[clip][method][mode] (Brian's build), or V.replays[clip][mode] with V.method (the single-run build)
+  const V = DEMO.viewer3d, r = V && tl.kind === "robot" && V.replays[tl.clip];
+  const m = r && (r[tl.method] || (!V.method || tl.method === V.method ? r : null));
+  return (m && m[tl.mode]) || null;
+};
+const v3Info = (tl) => { const V = DEMO.viewer3d, r = V.runs && V.runs[tl.clip], f = frameInfo(tl); return r ? { kind: tl.mode === "kinematic" ? "kinematic reference" : "physics run", ...r } : f; };
 function demoPane(tl, i, color) {
   const name = v3Name(tl), c = name && v3Info(tl);
   if (!name || !c) return framesPane(tl, i, color);
   const V = DEMO.viewer3d, s = gapSeries(tl), lim = s ? gapLimit(s.cv, typeById(tl.type)) : null, stats = s && lim ? gapStats(s, lim.cm) : null;
-  const phys = tl.mode === "physics" && DEMO.physics && DEMO.physics[tl.clip], fallFrame = phys ? phys.fall.first_fall_frame : null;
-  const src = "viewer3d/index.html" + (name === "replay" ? "" : "?replay=" + encodeURIComponent(name) + (V.caption ? "&caption=" + encodeURIComponent(V.caption) : ""));
-  const frame = h("iframe", { title: "Viewer " + (i + 1) + ": " + candName(tl.method) + " " + c.kind + " (InteractionBench viewer)", src, style: "width:100%;aspect-ratio:16/9;border:0;display:block;background:#1a2036" });
+  const phys = tl.mode !== "kinematic" ? physBlock(tl) : null, fallFrame = phys ? phys.fall.first_fall_frame : null, runLabel = tileRun(tl);
+  const src = "viewer3d/index.html" + (name === "replay" ? "" : "?replay=" + encodeURIComponent(name) + (V.caption ? "&caption=" + encodeURIComponent((runLabel ? runLabel + " · " : "") + V.caption) : ""));
+  const frame = h("iframe", { title: "Viewer " + (i + 1) + ": " + (runLabel || candName(tl.method) + " " + c.kind) + " (InteractionBench viewer)", src, style: "width:100%;aspect-ratio:16/9;border:0;display:block;background:#1a2036" });
   const cap = h("p", { class: "small muted", text: "Loading the 3D viewer…" }), gap = h("p", { class: "mono", "aria-live": "off" });
   const box = h("div", { style: "border:3px solid " + color + ";border-radius:6px;overflow:hidden;line-height:0" }, frame);
   const wrap = h("div", {}, box, cap, gap, V.label ? h("p", { class: "small", style: "color:#b3261e;margin:2px 0", text: V.label }) : null);
@@ -75,7 +79,7 @@ window.addEventListener("message", (e) => {
 });
 function v3Caption(x, f) {
   const n = x.c.n_frames, last = f > n - 1, p = x.phys;
-  x.cap.textContent = (x.tl.mode === "physics" ? "Physics run, " + (p ? p.source.controller + ", " : "") : "") + x.c.kind + " · " + n + " frames at " + x.c.fps.toFixed(2) + " fps · " + (last ? "run ended at frame " + (n - 1) : "frame " + f)
+  x.cap.textContent = (tileRun(x.tl) ? tileRun(x.tl) + " · " : "") + x.c.kind + " · " + n + " frames at " + x.c.fps.toFixed(2) + " fps · " + (last ? "run ended at frame " + (n - 1) : "frame " + f)
     + (x.ready ? " · the viewer shows frame " + x.reported : "") + (x.fallFrame !== null && x.fallFrame !== undefined ? " · first fall " + fmt(p.fall.first_fall_time_s) + " s = frame " + x.fallFrame : "");
 }
 function v3Gap(x, f) {   // the hand-gap value of this frame, with the same flagged / worst / past-the-limit wording as the line on the JPEG panes; a physics pane adds AFTER A FALL
@@ -85,18 +89,19 @@ function v3Gap(x, f) {   // the hand-gap value of this frame, with the same flag
   x.gap.textContent = "Hand gap now: " + fmt(v) + " cm" + (hard ? " (past the hard limit)" : k === x.stats.worst ? " (worst frame)" : x.stats.flags.includes(k) ? " (flagged)" : "")
     + (x.fallFrame !== null && x.fallFrame !== undefined && k >= x.fallFrame ? " · AFTER A FALL" : "");
 }
-// The physics numbers of Brian's run (DEMO.physics[clip], from the report's physics_ib block): fall times, tracking error, contact force. Values measured after the first fall are marked.
-function physicsCard(r) {
-  const tl = r.tiles.find((x) => x.kind === "robot" && DEMO.physics && DEMO.physics[x.clip]);
-  if (!tl) return null;
-  const b = DEMO.physics[tl.clip], s = b.source, f = b.fall, tr = b.tracking, cf = b.contact_force, g = b.interaction.hand_gap_cm, ft = f.first_fall_time_s, ff = f.first_fall_frame;
+// The physics numbers of one of Brian's runs (DEMO.physics[clip][method][controller], from the report's physics_ib block): fall times, tracking error, contact force.
+// Values measured after the first fall are marked. One card per shown physics viewer (the same run once).
+const physTiles = (r) => { const seen = new Set(); return r.tiles.slice(0, r.count).filter((tl) => { const b = isPhysicsTile(tl) && physBlock(tl), k = b && tl.clip + "|" + tl.method + "|" + tl.mode; if (!b || seen.has(k)) return false; seen.add(k); return true; }); };
+function physicsCards(r) { return physTiles(r).map((tl) => physicsCard(tl)); }
+function physicsCard(tl) {
+  const b = physBlock(tl), s = b.source, f = b.fall, tr = b.tracking, cf = b.contact_force, g = b.interaction.hand_gap_cm, ft = f.first_fall_time_s, ff = f.first_fall_frame;
   const sec = (txt) => h("p", { class: "glabel", text: txt }), line = (txt) => h("p", { class: "small", text: txt });
   const fell = (k) => f[k].fell ? "fell at " + fmt(f[k].time_s) + " s" : "did not fall";
   const row = (cells, head) => h("tr", {}, cells.map((c) => h(head ? "th" : "td", { style: "text-align:right;padding:2px 8px", text: c })));
   const errRows = (blk, label) => ["robot1", "robot2"].map((k, i) => row([label + " · robot " + (i + 1), fmt(blk[k].mpjpe_m), fmt(blk[k].local_position_error_m), fmt(blk[k].global_position_error_m), fmt(blk[k].global_yaw_error_rad), fmt(blk[k].joint_angle_rms_rad)]));
-  return h("div", { class: "wcard" }, h("h2", { text: "Physics run: Brian's simulator" }),
+  return h("div", { class: "wcard" }, h("h2", { text: (tileRun(tl) || "Physics run") + ": his simulator" }),
     h("p", { class: "small", style: "color:#b3261e", text: (DEMO.viewer3d && DEMO.viewer3d.label) || "" }),
-    line("Run " + s.run_id + " · controller " + s.controller + " " + JSON.stringify(s.controller_settings) + " · " + s.ticks + " ticks of " + (s.timestep_ns / 1e6) + " ms · root not pinned · reference " + s.reference_sha256.slice(0, 12) + " · outcome " + s.database_sha256.slice(0, 12)),
+    line("Run " + s.run_id + " · retargeter " + s.retargeter + " · controller " + s.controller + " " + JSON.stringify(s.controller_settings) + " · " + s.ticks + " ticks of " + (s.timestep_ns / 1e6) + " ms · root not pinned · reference " + s.reference_sha256.slice(0, 12) + " · outcome " + s.database_sha256.slice(0, 12)),
     sec("Fall"), line("Robot 1 " + fell("robot1") + "; robot 2 " + fell("robot2") + ". First fall: " + (ft === null ? "none" : fmt(ft) + " s = frame " + ff + " of " + s.kept_frames) + ". Rule: " + f.robot1.rule),
     line("Pelvis height of robot 1 at 0, 0.1 … 1.0 s (m): " + Object.values(f.robot1.pelvis_m_first_second).map((v) => fmt(v)).join(" ") + " · robot 2: " + Object.values(f.robot2.pelvis_m_first_second).map((v) => fmt(v)).join(" ")),
     sec("Interaction metric beside the fall time"),
@@ -104,10 +109,37 @@ function physicsCard(r) {
     g.mark ? h("p", { class: "small", style: "color:#b3261e;font-weight:600", text: g.mark }) : null,
     sec("Tracking error against the reference (m, rad)"), tr.all_frames_after_a_fall ? line(tr.all_frames_after_a_fall) : null,
     h("table", { class: "small" }, row(["", "MPJPE", "local position", "global position", "global yaw", "joint angle RMS"], true), ...errRows(tr.all_frames, "all frames"), ...(tr.before_first_fall && !tr.before_first_fall.status ? errRows(tr.before_first_fall, "before the first fall") : [])),
-    sec("Contact force (N)"), ...["robot1", "robot2"].map((k, i) => line("Robot " + (i + 1) + ": floor force peak " + fmt(cf[k].floor_force_peak_n, 0) + " at " + fmt(cf[k].floor_force_peak_time_s) + " s; mean vertical " + fmt(cf[k].floor_vertical_mean_before_fall_n, 0) + " before the fall, " + (cf[k].floor_vertical_mean_after_fall_n === null ? "n/a" : fmt(cf[k].floor_vertical_mean_after_fall_n, 0)) + " after (measured after a fall); robot-robot peak " + fmt(cf[k].robot_robot_force_peak_n))),
+    sec("Contact force (N)"), ...["robot1", "robot2"].map((k, i) => line("Robot " + (i + 1) + ": floor force peak " + fmt(cf[k].floor_force_peak_n) + " at " + fmt(cf[k].floor_force_peak_time_s) + " s; mean vertical " + fmt(cf[k].floor_vertical_mean_before_fall_n) + " before the fall, " + (cf[k].floor_vertical_mean_after_fall_n === null ? "n/a" : fmt(cf[k].floor_vertical_mean_after_fall_n)) + " after (measured after a fall); robot-robot peak " + fmt(cf[k].robot_robot_force_peak_n))),
     line("Robot-robot contact: " + cf.robot_robot.ticks_with_contact + " ticks · contact force symmetry: not available (" + cf.robot_robot.contact_force_symmetry.reason + ")"),
     sec("Not available"), ...Object.entries(b.not_available).map(([k, v]) => line(k.replace(/_/g, " ") + ": not available: " + v.reason)),
     line("Success on the physics output: not available: " + b.interaction.success.physics.reason));
+}
+// The Results tab: the physics runs of the shown viewers side by side, the fall time first (beside every number), then the interaction metric, tracking error and contact force.
+// A value measured at or after the first fall carries the words "after the fall".
+function physicsResults() {
+  const tiles = physTiles(vw());
+  const head = [h("h2", { text: "Physics results (Brian's simulator)" }), h("p", { class: "small", style: "color:#b3261e", text: (DEMO.viewer3d && DEMO.viewer3d.label) || "" })];
+  if (!tiles.length) return [...head, h("p", { class: "small muted", text: "No viewer shows a physics run. Choose Physics PD or YAHMP on a viewer (Edit) to see its results here." })];
+  const B = tiles.map(physBlock), th = (t) => h("th", { style: "text-align:left;padding:2px 10px", text: t }), td = (t, bold) => h("td", { style: "padding:2px 10px" + (bold ? ";font-weight:600" : ""), text: t });
+  const after = (b, v) => (b.fall.first_fall_time_s !== null && b.interaction.window_frames_after_first_fall > 0 && v !== null ? " (after the fall)" : "");
+  const num = (v) => (v === null || v === undefined ? "n/a" : fmt(v));
+  const row = (label, cell, bold) => h("tr", {}, th(label), ...B.map((b) => td(cell(b), bold)));
+  const allFell = (b) => b.tracking.all_frames_after_a_fall && !/no fall/.test(b.tracking.all_frames_after_a_fall) ? " (includes frames after the fall)" : "";
+  return [...head, h("div", { class: "wcard" }, h("table", { class: "small" },
+    h("tr", {}, h("th"), ...tiles.map((tl) => th(tileRun(tl) || tl.method + " " + tl.mode))),
+    row("First fall (either robot)", (b) => (b.fall.first_fall_time_s === null ? "none" : fmt(b.fall.first_fall_time_s) + " s = frame " + b.fall.first_fall_frame), true),
+    row("Robot 1 falls at", (b) => (b.fall.robot1.fell ? fmt(b.fall.robot1.time_s) + " s" : "never")), row("Robot 2 falls at", (b) => (b.fall.robot2.fell ? fmt(b.fall.robot2.time_s) + " s" : "never")),
+    row("Hand gap, window mean, kinematic reference (cm)", (b) => num(b.interaction.hand_gap_cm.kinematic_reference_window_mean)),
+    row("Hand gap, window mean, physics output (cm)", (b) => num(b.interaction.hand_gap_cm.physics_window_mean) + after(b, b.interaction.hand_gap_cm.physics_window_mean) + (b.interaction.hand_gap_cm.mark ? " — " + b.interaction.hand_gap_cm.mark : "")),
+    row("Hand gap before the fall (cm)", (b) => num(b.interaction.hand_gap_cm.physics_window_mean_before_fall)),
+    row("MPJPE, all frames (m), robot 1 / robot 2", (b) => num(b.tracking.all_frames.robot1.mpjpe_m) + " / " + num(b.tracking.all_frames.robot2.mpjpe_m) + allFell(b)),
+    row("MPJPE before the first fall (m), robot 1 / robot 2", (b) => (b.tracking.before_first_fall && !b.tracking.before_first_fall.status ? num(b.tracking.before_first_fall.robot1.mpjpe_m) + " / " + num(b.tracking.before_first_fall.robot2.mpjpe_m) : "n/a")),
+    row("Global position error, all frames (m), robot 1 / robot 2", (b) => num(b.tracking.all_frames.robot1.global_position_error_m) + " / " + num(b.tracking.all_frames.robot2.global_position_error_m) + allFell(b)),
+    row("Joint angle RMS, all frames (rad), robot 1 / robot 2", (b) => num(b.tracking.all_frames.robot1.joint_angle_rms_rad) + " / " + num(b.tracking.all_frames.robot2.joint_angle_rms_rad) + allFell(b)),
+    row("Floor force peak (N), robot 1 / robot 2", (b) => num(b.contact_force.robot1.floor_force_peak_n) + " / " + num(b.contact_force.robot2.floor_force_peak_n)),
+    row("Robot-robot contact", (b) => b.contact_force.robot_robot.ticks_with_contact + " ticks; symmetry: not available (" + b.contact_force.robot_robot.contact_force_symmetry.reason + ")")),
+    h("p", { class: "small muted", text: "Contact force profile, terrain adaptation, object displacement and the success check on the physics output: not available (see the cards on the Viewer page for the reasons)." })), 
+  ];
 }
 function demoFrames(f) {   // called by vsync: every viewer shows the same frame number
   for (const x of ui.v3 || []) {
@@ -194,7 +226,7 @@ function stepLinesDemo(ty, r, t, live) {
   data.library.types = data.library.types.filter((t) => ids.includes(t.id)).map((t) => ({ ...t, clips: t.clips.filter((c) => c.clip === D.clips[t.id].clip) }));
   data.library.sources = [D.source];
   data.sources = data.sources.filter((s) => s.name === D.source);
-  data.viewer = { methods: D.viewer.methods, modes: data.viewer.modes.filter((m) => D.viewer.modes.includes(m.id)).map((m) => (D.physics ? { ...m, available: true, name: (D.viewer.mode_names || {})[m.id] || m.name } : m)), policies: { none: data.viewer.policies.none, examples: [] } };
+  data.viewer = { methods: D.viewer.methods, modes: D.physics ? D.viewer.modes.map((id) => ({ id, name: (D.viewer.mode_names || {})[id] || id, available: true })) : data.viewer.modes.filter((m) => D.viewer.modes.includes(m.id)), policies: { none: data.viewer.policies.none, examples: [] } };
   Object.assign(window.EM_CONFIG.theme.names, D.viewer.names || {}); Object.assign(window.EM_CONFIG.theme.colors, D.viewer.colors || {});   // labels and colours of runs that are not in the shipped config (Brian's runs)
   if (D.banner) {   // a banner that stays on every page
     const bar = document.createElement("div");

@@ -10,7 +10,7 @@ function rs() {
   if (!st.rs) st.rs = { on: null, open: false, inc: { summary: true, flagged: false, charts: false, full: false, files: false }, off: {}, layout: "table", msg: "" };
   return st.rs;
 }
-const robotRuns = () => shownTiles(vw()).map((tl, i) => ({ tl, i, run: runOf(tl) })).filter((x) => x.tl.kind === "robot");
+const robotRuns = () => shownTiles(vw()).map((tl, i) => ({ tl, i, run: runOf(tl) })).filter((x) => x.tl.kind === "robot" && !isPhysicsTile(x.tl));   // a physics viewer has no kinematic bars: its numbers are in the physics results below
 const runMeta = (x) => ({ viewer: x.i + 1, source: x.tl.src, type: x.tl.type, clip: x.tl.clip, method: x.tl.method, mode: x.tl.mode, policy: x.tl.policy });
 
 // one chart per ticked metric: a bar per robot viewer (in the viewer's colour), scaled from zero to the larger of the bars and your line
@@ -108,9 +108,9 @@ function exportPanel(m) {
 function viewerCard(tl, i) {
   const robot = tl.kind === "robot", name = robot ? "Viewer " + (i + 1) : "Human Mocap Reference";
   return h("div", { class: "wcard" }, h("div", { class: "thead" }, h("span", { class: "dotc", style: "background:" + CONFIG.viewer.colors[i] }), h("b", { text: name }),
-    robot ? h("span", { class: "chip st-todo", text: candName(tl.method) + " · " + (tl.mode === "physics" ? "physics" : "kinematic") }) : null),
+    robot ? h("span", { class: "chip st-todo", text: tileRun(tl) || candName(tl.method) + " · " + (tl.mode === "physics" ? "physics" : "kinematic") }) : null),
     h("p", { class: "small", text: [tl.src, (typeById(tl.type) || { name: tl.type }).name, "clip " + tl.clip].join(" · ") }),
-    h("p", { class: "small muted", text: robot ? "Policy: " + policyName(tl.policy) : "Not scored: the reference has no bars." }));
+    h("p", { class: "small muted", text: robot ? (DEMO && DEMO.choices ? "Physics: " + modeName(tl.mode) : "Policy: " + policyName(tl.policy)) : "Not scored: the reference has no bars." }));
 }
 // Your passing targets, one row per target and one cell per robot viewer: the state as colour AND text, the value, the target, the hard limit if set, and for a per-frame metric the worst frame
 // with a button that opens the Viewer at that frame. A summary line above counts the states per viewer.
@@ -142,6 +142,7 @@ function renderResults() {
   const m = { robots, ty, on };
   const group = ([gid, title]) => {
     const items = all.filter((x) => x.group === gid), ps = resultPanels(robots, ty, rows.filter((row) => items.some((x) => rowsFor(x, first.run.t).includes(row))));
+    if (gid === "physical" && DEMO && DEMO.physics) return physicsResults();
     if (gid === "physical") return [h("h2", { text: title }), h("p", { class: "small muted", text: "Placeholder: no physics results exist yet, and the repo ties none to a run, so there is nothing to chart here." })];
     return ps.length ? [h("h2", { text: title }), h("div", { class: "cgrid" }, ps.map(panelNode))] : [];
   };
@@ -154,6 +155,6 @@ function renderResults() {
     ty ? h("div", { class: "rlayout" }, h("div", { class: "wcard" }, h("h3", { text: "Metrics" }), h("p", { class: "small muted", text: on.filter((s) => all.some((x) => x.scope === s)).length + " of " + all.length + " ticked" }),
       CONFIG.bank.groups.filter(([gid]) => gid !== "physical").flatMap(([gid, title]) => [h("p", { class: "glabel", text: title }), ...all.filter((x) => x.group === gid).map((x) => h("label", { class: "xo" },
         h("input", { type: "checkbox", "aria-label": keyName(x.key), checked: on.includes(x.scope), onchange: (e) => set(x.scope, e.target.checked) }), " " + keyName(x.key)))])), h("div", { class: "wcard" }, CONFIG.bank.groups.flatMap(group)))
-      : h("p", { class: "small", text: "No retargeted robot viewer with results yet. Set one up on the Viewer page." }),
+      : h("div", {}, h("p", { class: "small", text: "No kinematic robot viewer with results yet. Set one up on the Viewer page." }), ...(DEMO && DEMO.physics ? physicsResults() : [])),
     h("div", { class: "nav" }, h("button", { onclick: () => { location.hash = "#viewer"; } }, "Back"), h("span")));
 }

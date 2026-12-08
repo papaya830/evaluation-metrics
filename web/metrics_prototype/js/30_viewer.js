@@ -9,9 +9,18 @@ function bands(head) {
   return s;
 }
 // ---- focus mode: the exported gap curves as an inline-SVG line chart -------------------------------------
-// the methods that have a curve, then their physics runs ("<method>_physics", Brian's simulator) when the curves hold them
-const candLabels = (t) => { const cols = t.columns.filter((c) => t.curves.candidates[c]); return [...cols, ...cols.map((c) => c + "_physics").filter((k) => t.curves.candidates[k])]; };
-const CH = { W: 640, H: 236, L: 84, R: 10, T: 14, B: 34, ROW: 10 };   // L: room for the full method names in the rows; B: the time labels sit below the rows
+// The candidates the chart draws. Brian's build: the kinematic curve of the method of every shown viewer of this clip, and for every shown physics viewer its own
+// physics curve ("<method>_physics_<controller>") with its first fall; everything else is left out, so a choice on the viewers changes the chart. Other builds: every method with a curve.
+const candLabels = (t) => {
+  const cv = t.curves, cols = t.columns.filter((c) => cv.candidates[c]);
+  if (!(DEMO && DEMO.physics)) return cols;
+  const tiles = shownTiles(vw()).filter((tl) => tl.kind === "robot" && tl.clip === t.clip_id), keys = [];
+  tiles.forEach((tl) => { if (!keys.includes(tl.method)) keys.push(tl.method); });
+  tiles.filter((tl) => tl.mode !== "kinematic").forEach((tl) => { const k = tl.method + "_physics_" + tl.mode; if (!keys.includes(k)) keys.push(k); });
+  const got = keys.filter((k) => cv.candidates[k]);
+  return got.length ? got : cols;
+};
+const CH = { W: 640, H: 236, L: (window.EM_DEMO && window.EM_DEMO.viewer && window.EM_DEMO.viewer.chartLeft) || 84, R: 10, T: 14, B: 34, ROW: 10 };   // L: room for the full method names in the rows; B: the time labels sit below the rows
 // thr: the flag distance to keep on the plot (undefined = the curve's own, null = none, as for the difference-from-the-human view).
 // The vertical axis fits the interaction window (the first window start to the last window end of the shown runs): before it the people are far apart and the curve would squash the part that matters.
 function chartScale(t, thr, hard) {
@@ -60,7 +69,7 @@ function curveCard(t, lim, mode) {
   const falls = sc.labels.filter((c) => cv.candidates[c].fall_s != null).map((c) => ({ c, f: cv.candidates[c].fall_s * fps }));   // a physics run that fell: the first fall time (either robot)
   falls.forEach(({ c, f }) => svg.append(sv("rect", { x: chartX(t, f), y: CH.T, width: Math.max(0, CH.W - CH.R - chartX(t, f)), height: sc.plotH, fill: GAP_STYLE.fallFill }, sv("title", { text: "after the first fall of the physics run" })),
     sv("line", { x1: chartX(t, f), x2: chartX(t, f), y1: CH.T, y2: CH.T + sc.plotH, style: GAP_STYLE.fall }, sv("title", { text: "first fall " + fmt(cv.candidates[c].fall_s) + " s" })),
-    sv("text", { class: "cand", x: chartX(t, f) + 4, y: CH.T + 22, fill: "#b3261e", text: "first fall " + fmt(cv.candidates[c].fall_s) + " s (physics run)" })));
+    sv("text", { class: "cand", x: chartX(t, f) + 4, y: CH.T + 22, fill: "#b3261e", text: "first fall " + fmt(cv.candidates[c].fall_s) + " s (" + candName(c) + ")" })));
   svg.append(sv("line", { class: "axis", x1: CH.L, x2: CH.W - CH.R, y1: y(0), y2: y(0) }), sv("line", { class: "axis", x1: CH.L, x2: CH.L, y1: CH.T, y2: y(0) }),
     sv("text", { class: "cand", x: CH.L - 4, y: y(0) + 3, "text-anchor": "end", text: "0" }), sv("text", { class: "cand", x: CH.L - 4, y: CH.T + 8, "text-anchor": "end", text: fmt(sc.ymax) + " cm" }),
     sv("text", { class: "cand", x: CH.L, y: CH.H - 6, text: "0 s" }), sv("text", { class: "cand", x: CH.W - CH.R, y: CH.H - 6, "text-anchor": "end", text: ((sc.N - 1) / fps).toFixed(2) + " s" }));
@@ -101,11 +110,11 @@ function curveCard(t, lim, mode) {
     w0 ? li(swBox(GAP_STYLE.windowFill), "interaction window (frames " + w0[0] + " to " + (w0[1] - 1) + ", " + candName(sel) + ")") : null,
     holdDrawn ? li(swBox(GAP_STYLE.holdFill), "hold phase") : null,
     li(swDots(cols), far ? "closest to the human (dot on a curve)" : "closest frame (dot on a curve)"),
-    ...falls.map(({ c }) => li(swLine(GAP_STYLE.fall), "first fall of the physics run, " + fmt(cv.candidates[c].fall_s) + " s: the shaded part after it is measured after a fall")),
+    ...falls.map(({ c }) => li(swLine(GAP_STYLE.fall), "first fall of " + candName(c) + ", " + fmt(cv.candidates[c].fall_s) + " s: the shaded part after it is measured after a fall")),
     li(swLine(GAP_STYLE.cursor), "current frame"),
     far ? null : li(swBars(cols), "bars under the plot, one row per robot. Flagged: " + flagText(lim || { cm: thr, src: srcWord }) + "."));
   return h("div", { class: "wcard" }, h("h3", { text: far ? "Difference from the human's hand gap per frame (cm)" : "Hand gap per frame (cm)" }), legend, svg,
-    DEMO && DEMO.viewer3d && DEMO.viewer3d.label ? h("div", { class: "legend", style: "color:#b3261e", text: DEMO.viewer3d.label + ". Brian ref = his kinematic reference, Brian physics = his simulator run (PD)." }) : null,
+    DEMO && DEMO.viewer3d && DEMO.viewer3d.label ? h("div", { class: "legend", style: "color:#b3261e", text: DEMO.viewer3d.label + "." }) : null,
     sc.fitted ? h("div", { class: "legend", text: "The vertical axis fits the interaction window (frames " + sc.win[0] + " to " + (sc.win[1] - 1) + "); the curve above it, where the people are far apart, is cut off." }) : null,
     !far && r.min_frames && !(lim && lim.src === "your passing target") ? h("div", { class: "legend", text: "Stored success rule: under " + fmt(r.dist_m * 100) + " cm for at least " + r.min_frames + " consecutive window frames." }) : null,
     h("div", { class: "legend", text: "Robot and human frames are aligned by an assumption (frame 0)." }));
