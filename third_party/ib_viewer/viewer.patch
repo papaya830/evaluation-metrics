@@ -9,16 +9,23 @@
  var exit_at_end := false
  var follow := false
  var fixed_camera := false
-@@ -107,6 +109,8 @@
+@@ -107,6 +109,15 @@
  	_make_camera()
  	_make_controls()
  	var args := OS.get_cmdline_user_args()
 +	if OS.has_feature("web"):
-+		args = PackedStringArray(["--source", "res://replay.json", "--g1-glb", "res://g1.bin"])
++		# web: the page picks the replay with ?replay=NAME (res://NAME.json in the package) and an optional ?caption=TEXT
++		var name := str(JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('replay') || 'replay'"))
++		var note := str(JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('caption') || ''"))
++		if name.is_empty() or not name.is_valid_filename() or name.contains("."):
++			name = "replay"
++		args = PackedStringArray(["--source", "res://%s.json" % name, "--g1-glb", "res://g1.bin"])
++		if not note.is_empty():
++			args.append_array(["--caption", note])
  	if args.size() < 2 or args[0] != "--source":
  		_set_status("Pass --source with a replay file or local WebSocket URL.")
  		return
-@@ -124,6 +128,9 @@
+@@ -124,6 +135,9 @@
  			if option == "--no-controls":
  				row.visible = false
  			rest = rest.slice(1)
@@ -28,7 +35,7 @@
  		elif option == "--caption" and rest.size() >= 2:
  			caption.text = rest[1]
  			caption.visible = true
-@@ -183,12 +190,15 @@
+@@ -183,12 +197,15 @@
  	if location.begins_with("ws://127.0.0.1:"):
  		mode = "live"
  		_set_status("Live   waiting for simulation")
@@ -45,7 +52,7 @@
  
  
  func _warn(text: String) -> void:
-@@ -403,6 +413,7 @@
+@@ -403,6 +420,7 @@
  	index = maxi(0, low - 1)
  	_draw_sample(frames[index])
  	timeline.set_value_no_signal(playhead)
@@ -53,7 +60,7 @@
  	_set_status("Replay   %.2f / %.2f s   tick %d" % [
  		playhead, float(frames.back().time_s), last_tick
  	])
-@@ -413,6 +424,7 @@
+@@ -413,6 +431,7 @@
  		_seek(float(frames[0].time_s))
  	playing = value
  	play.text = "Pause" if value else "Play"
@@ -61,7 +68,7 @@
  
  
  func _draw_sample(sample: Dictionary) -> void:
-@@ -437,6 +449,8 @@
+@@ -437,6 +456,8 @@
  		_frame_view()
  	elif follow:
  		_follow_actors(sample)
@@ -70,7 +77,7 @@
  	last_tick = int(sample.tick)
  
  
-@@ -474,7 +488,7 @@
+@@ -474,7 +495,7 @@
  	if not actor_mesh.is_empty() and FileAccess.file_exists(actor_mesh):
  		var model := GLTFDocument.new()
  		var state := GLTFState.new()
@@ -79,7 +86,7 @@
  		var scene: Node = model.generate_scene(state) if loaded == OK else null
  		if scene == null:
  			_warn("Mesh file could not be loaded for actor %s: %s (error %d). Bodies are drawn as markers." % [
-@@ -608,7 +622,7 @@
+@@ -608,7 +629,7 @@
  		box = box.expand(point)
  	focus = box.get_center()
  	if not fixed_camera:
@@ -88,7 +95,7 @@
  	_position_camera()
  
  
-@@ -622,6 +636,7 @@
+@@ -622,6 +643,7 @@
  		angle -= event.relative.x * 0.009
  		_position_camera()
  	elif event is InputEventMouseButton and event.pressed:
@@ -96,7 +103,7 @@
  		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
  			distance = maxf(0.35, distance * 0.88)
  		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-@@ -629,6 +644,7 @@
+@@ -629,6 +651,7 @@
  		_position_camera()
  	elif event is InputEventKey and event.pressed and not event.echo:
  		if event.keycode == KEY_F:
@@ -104,7 +111,7 @@
  			_frame_view()
  		elif not frames.is_empty():
  			if event.keycode == KEY_SPACE:
-@@ -1001,3 +1017,47 @@
+@@ -1001,3 +1024,47 @@
  	timeline.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  	timeline.value_changed.connect(_seek)
  	row.add_child(timeline)

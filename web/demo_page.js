@@ -37,20 +37,30 @@ function demoGap(x, f) {   // draw the gap of this pane's run at frame f
   x.label.textContent = fmt(v) + " cm" + (kind === "fail" ? " (past the limit)" : kind === "worst" ? " (worst)" : "");
   x.label.setAttribute("x", (a[0] + b[0]) / 2); x.label.setAttribute("y", Math.min(a[1], b[1]) - 9);
 }
-// ---- the embedded InteractionBench viewer (third_party/ib_viewer): the pane of ONE run (DEMO.viewer3d: clip, method), when its build is in the folder --------------
-// The page's frame counter stays in charge: demoFrames(f) sends every frame to the viewer (window.ibViewer.seek); the viewer's own controls are hidden.
-// The hand-gap line cannot be drawn over this view, so the gap of the current frame is written next to it, from the same series the charts use.
-// If the viewer does not report ready within V3_WAIT_MS (build missing, served from file://, no WebGL) the pane falls back to the rendered frames.
+// ---- the embedded InteractionBench viewer (third_party/ib_viewer), DEMO.viewer3d = {method, replays: {clip: {mode: replay name}}, runs: {clip: {n_frames, fps}}, caption} ----
+// A pane is an iframe of the viewer build with ?replay=<name>; the page's frame counter stays in charge: demoFrames(f) sends every frame to it (window.ibViewer.seek)
+// and the viewer's own controls are hidden. The hand-gap line cannot be drawn over this view, so the gap of the current frame is written next to it, from the same
+// series the charts use. A physics pane (Brian's simulator run) says AFTER A FALL from the first fall on. If the viewer does not report ready within V3_WAIT_MS
+// (build missing, served from file://, no WebGL) the pane falls back to the rendered frames when there are some, else to a note.
 const V3_WAIT_MS = 15000;
-const v3On = (tl) => !!(DEMO.viewer3d && tl.kind === "robot" && tl.mode === "kinematic" && tl.method === DEMO.viewer3d.method && tl.clip === DEMO.viewer3d.clip && frameInfo(tl));
+const v3Name = (tl) => { const V = DEMO.viewer3d; return V && tl.kind === "robot" && tl.method === V.method && V.replays[tl.clip] ? V.replays[tl.clip][tl.mode] || null : null; };
+const v3Info = (tl) => { const V = DEMO.viewer3d, r = V.runs && V.runs[tl.clip], f = frameInfo(tl); return r ? { kind: tl.mode === "physics" ? "physics run" : "kinematic reference", ...r } : f; };
 function demoPane(tl, i, color) {
-  if (!v3On(tl)) return framesPane(tl, i, color);
-  const c = frameInfo(tl), s = gapSeries(tl), lim = s ? gapLimit(s.cv, typeById(tl.type)) : null, stats = s && lim ? gapStats(s, lim.cm) : null;
-  const frame = h("iframe", { title: "Viewer " + (i + 1) + ": " + candName(tl.method) + " replay (InteractionBench viewer)", src: "viewer3d/index.html", style: "width:100%;aspect-ratio:16/9;border:0;display:block;background:#1a2036" });
+  const name = v3Name(tl), c = name && v3Info(tl);
+  if (!name || !c) return framesPane(tl, i, color);
+  const V = DEMO.viewer3d, s = gapSeries(tl), lim = s ? gapLimit(s.cv, typeById(tl.type)) : null, stats = s && lim ? gapStats(s, lim.cm) : null;
+  const phys = tl.mode === "physics" && DEMO.physics && DEMO.physics[tl.clip], fallFrame = phys ? phys.fall.first_fall_frame : null;
+  const src = "viewer3d/index.html" + (name === "replay" ? "" : "?replay=" + encodeURIComponent(name) + (V.caption ? "&caption=" + encodeURIComponent(V.caption) : ""));
+  const frame = h("iframe", { title: "Viewer " + (i + 1) + ": " + candName(tl.method) + " " + c.kind + " (InteractionBench viewer)", src, style: "width:100%;aspect-ratio:16/9;border:0;display:block;background:#1a2036" });
   const cap = h("p", { class: "small muted", text: "Loading the 3D viewer…" }), gap = h("p", { class: "mono", "aria-live": "off" });
-  const box = h("div", { style: "border:3px solid " + color + ";border-radius:6px;overflow:hidden;line-height:0" }, frame), wrap = h("div", {}, box, cap, gap);
-  const x = { tl, c, s, lim, stats, frame, cap, gap, ready: false, reported: null, sent: null };
-  x.timer = setTimeout(() => { if (x.ready) return; const fb = framesPane(tl, i, color); wrap.replaceWith(fb); ui.v3 = (ui.v3 || []).filter((y) => y !== x); }, V3_WAIT_MS);
+  const box = h("div", { style: "border:3px solid " + color + ";border-radius:6px;overflow:hidden;line-height:0" }, frame);
+  const wrap = h("div", {}, box, cap, gap, V.label ? h("p", { class: "small", style: "color:#b3261e;margin:2px 0", text: V.label }) : null);
+  const x = { tl, c, s, lim, stats, frame, cap, gap, fallFrame, phys, ready: false, reported: null, sent: null };
+  x.timer = setTimeout(() => {
+    if (x.ready) return;
+    const fb = frameInfo(tl) ? framesPane(tl, i, color) : h("p", { class: "small", role: "status", text: "The 3D viewer did not start. It needs the page served by `evalkit serve` (not file://) and WebGL." });
+    wrap.replaceWith(fb); ui.v3 = (ui.v3 || []).filter((y) => y !== x);
+  }, V3_WAIT_MS);
   (ui.v3 = ui.v3 || []).push(x);
   return wrap;
 }
@@ -64,14 +74,40 @@ window.addEventListener("message", (e) => {
   v3Caption(x, Math.round(vw().frame));
 });
 function v3Caption(x, f) {
-  const n = x.c.n_frames, last = f > n - 1;
-  x.cap.textContent = x.c.kind + " · " + n + " frames at " + x.c.fps + " fps · " + (last ? "run ended at frame " + (n - 1) : "frame " + f) + (x.ready ? " · the viewer shows frame " + x.reported : "");
+  const n = x.c.n_frames, last = f > n - 1, p = x.phys;
+  x.cap.textContent = (x.tl.mode === "physics" ? "Physics run, " + (p ? p.source.controller + ", " : "") : "") + x.c.kind + " · " + n + " frames at " + x.c.fps.toFixed(2) + " fps · " + (last ? "run ended at frame " + (n - 1) : "frame " + f)
+    + (x.ready ? " · the viewer shows frame " + x.reported : "") + (x.fallFrame !== null && x.fallFrame !== undefined ? " · first fall " + fmt(p.fall.first_fall_time_s) + " s = frame " + x.fallFrame : "");
 }
-function v3Gap(x, f) {   // the hand-gap value of this frame, with the same flagged / worst / past-the-limit wording as the line on the JPEG panes
-  const v = x.s && x.s.vals[Math.min(f, x.c.n_frames - 1)];
+function v3Gap(x, f) {   // the hand-gap value of this frame, with the same flagged / worst / past-the-limit wording as the line on the JPEG panes; a physics pane adds AFTER A FALL
+  const k = Math.min(f, x.c.n_frames - 1), v = x.s && x.s.vals[k];
   if (v === undefined || !x.lim) { x.gap.textContent = ""; return; }
-  const k = Math.min(f, x.c.n_frames - 1), hard = x.lim.hard != null && v > x.lim.hard && k >= x.s.from && k < x.s.to;
-  x.gap.textContent = "Hand gap now: " + fmt(v) + " cm" + (hard ? " (past the hard limit)" : k === x.stats.worst ? " (worst frame)" : x.stats.flags.includes(k) ? " (flagged)" : "");
+  const hard = x.lim.hard != null && v > x.lim.hard && k >= x.s.from && k < x.s.to;
+  x.gap.textContent = "Hand gap now: " + fmt(v) + " cm" + (hard ? " (past the hard limit)" : k === x.stats.worst ? " (worst frame)" : x.stats.flags.includes(k) ? " (flagged)" : "")
+    + (x.fallFrame !== null && x.fallFrame !== undefined && k >= x.fallFrame ? " · AFTER A FALL" : "");
+}
+// The physics numbers of Brian's run (DEMO.physics[clip], from the report's physics_ib block): fall times, tracking error, contact force. Values measured after the first fall are marked.
+function physicsCard(r) {
+  const tl = r.tiles.find((x) => x.kind === "robot" && DEMO.physics && DEMO.physics[x.clip]);
+  if (!tl) return null;
+  const b = DEMO.physics[tl.clip], s = b.source, f = b.fall, tr = b.tracking, cf = b.contact_force, g = b.interaction.hand_gap_cm, ft = f.first_fall_time_s, ff = f.first_fall_frame;
+  const sec = (txt) => h("p", { class: "glabel", text: txt }), line = (txt) => h("p", { class: "small", text: txt });
+  const fell = (k) => f[k].fell ? "fell at " + fmt(f[k].time_s) + " s" : "did not fall";
+  const row = (cells, head) => h("tr", {}, cells.map((c) => h(head ? "th" : "td", { style: "text-align:right;padding:2px 8px", text: c })));
+  const errRows = (blk, label) => ["robot1", "robot2"].map((k, i) => row([label + " · robot " + (i + 1), fmt(blk[k].mpjpe_m), fmt(blk[k].local_position_error_m), fmt(blk[k].global_position_error_m), fmt(blk[k].global_yaw_error_rad), fmt(blk[k].joint_angle_rms_rad)]));
+  return h("div", { class: "wcard" }, h("h2", { text: "Physics run: Brian's simulator" }),
+    h("p", { class: "small", style: "color:#b3261e", text: (DEMO.viewer3d && DEMO.viewer3d.label) || "" }),
+    line("Run " + s.run_id + " · controller " + s.controller + " " + JSON.stringify(s.controller_settings) + " · " + s.ticks + " ticks of " + (s.timestep_ns / 1e6) + " ms · root not pinned · reference " + s.reference_sha256.slice(0, 12) + " · outcome " + s.database_sha256.slice(0, 12)),
+    sec("Fall"), line("Robot 1 " + fell("robot1") + "; robot 2 " + fell("robot2") + ". First fall: " + (ft === null ? "none" : fmt(ft) + " s = frame " + ff + " of " + s.kept_frames) + ". Rule: " + f.robot1.rule),
+    line("Pelvis height of robot 1 at 0, 0.1 … 1.0 s (m): " + Object.values(f.robot1.pelvis_m_first_second).map((v) => fmt(v)).join(" ") + " · robot 2: " + Object.values(f.robot2.pelvis_m_first_second).map((v) => fmt(v)).join(" ")),
+    sec("Interaction metric beside the fall time"),
+    line("Hand gap, window mean (cm): kinematic reference " + fmt(g.kinematic_reference_window_mean) + " · physics output " + fmt(g.physics_window_mean) + " · before the fall " + (g.physics_window_mean_before_fall === null ? "n/a" : fmt(g.physics_window_mean_before_fall)) + " · after the fall " + (g.physics_window_mean_after_fall === null ? "n/a" : fmt(g.physics_window_mean_after_fall))),
+    g.mark ? h("p", { class: "small", style: "color:#b3261e;font-weight:600", text: g.mark }) : null,
+    sec("Tracking error against the reference (m, rad)"), tr.all_frames_after_a_fall ? line(tr.all_frames_after_a_fall) : null,
+    h("table", { class: "small" }, row(["", "MPJPE", "local position", "global position", "global yaw", "joint angle RMS"], true), ...errRows(tr.all_frames, "all frames"), ...(tr.before_first_fall && !tr.before_first_fall.status ? errRows(tr.before_first_fall, "before the first fall") : [])),
+    sec("Contact force (N)"), ...["robot1", "robot2"].map((k, i) => line("Robot " + (i + 1) + ": floor force peak " + fmt(cf[k].floor_force_peak_n, 0) + " at " + fmt(cf[k].floor_force_peak_time_s) + " s; mean vertical " + fmt(cf[k].floor_vertical_mean_before_fall_n, 0) + " before the fall, " + (cf[k].floor_vertical_mean_after_fall_n === null ? "n/a" : fmt(cf[k].floor_vertical_mean_after_fall_n, 0)) + " after (measured after a fall); robot-robot peak " + fmt(cf[k].robot_robot_force_peak_n))),
+    line("Robot-robot contact: " + cf.robot_robot.ticks_with_contact + " ticks · contact force symmetry: not available (" + cf.robot_robot.contact_force_symmetry.reason + ")"),
+    sec("Not available"), ...Object.entries(b.not_available).map(([k, v]) => line(k.replace(/_/g, " ") + ": not available: " + v.reason)),
+    line("Success on the physics output: not available: " + b.interaction.success.physics.reason));
 }
 function demoFrames(f) {   // called by vsync: every viewer shows the same frame number
   for (const x of ui.v3 || []) {
@@ -158,7 +194,15 @@ function stepLinesDemo(ty, r, t, live) {
   data.library.types = data.library.types.filter((t) => ids.includes(t.id)).map((t) => ({ ...t, clips: t.clips.filter((c) => c.clip === D.clips[t.id].clip) }));
   data.library.sources = [D.source];
   data.sources = data.sources.filter((s) => s.name === D.source);
-  data.viewer = { methods: D.viewer.methods, modes: data.viewer.modes.filter((m) => D.viewer.modes.includes(m.id)), policies: { none: data.viewer.policies.none, examples: [] } };
+  data.viewer = { methods: D.viewer.methods, modes: data.viewer.modes.filter((m) => D.viewer.modes.includes(m.id)).map((m) => (D.physics ? { ...m, available: true, name: (D.viewer.mode_names || {})[m.id] || m.name } : m)), policies: { none: data.viewer.policies.none, examples: [] } };
+  Object.assign(window.EM_CONFIG.theme.names, D.viewer.names || {}); Object.assign(window.EM_CONFIG.theme.colors, D.viewer.colors || {});   // labels and colours of runs that are not in the shipped config (Brian's runs)
+  if (D.banner) {   // a banner that stays on every page
+    const bar = document.createElement("div");
+    bar.setAttribute("role", "note");
+    bar.style.cssText = "background:#fdecea;color:#7a1c14;border-bottom:1px solid #b3261e;padding:6px 16px;font-size:13px;text-align:center";
+    bar.textContent = D.banner;
+    document.body.prepend(bar);
+  }
   data.tables.forEach((t) => {   // only the methods of the menu (clip 1137's report also holds partner / sticking-off variants)
     const keep = t.columns.map((c, i) => (D.viewer.methods.includes(c) ? i : -1)).filter((i) => i >= 0);
     if (keep.length === t.columns.length) return;

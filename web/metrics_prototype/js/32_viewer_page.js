@@ -10,8 +10,8 @@ function vw() {
   if (!st.vw) {
     const t0 = (DEMO && st.type && shown().find((x) => x.header.scenario === baseOf(typeById(st.type)))) || shown()[0], cols = t0 ? t0.columns : [];
     const tile = (kind, o) => ({ kind, editing: false, src: DATA.library.sources[0], type: t0 ? t0.header.scenario : "", clip: t0 ? t0.clip_id : "", method: cols[0] || "", mode: "kinematic", policy: "", ...o });
-    st.vw = { type: st.type, count: 3, panel: false, frame: 0, play: false, speed: 1, only: !DEMO, showGap: true, loop: false, replay: "hand_gap", from: 2,
-              tiles: DEMO ? [...DEMO.viewer.defaults.map((d) => (d === "human" ? tile("human") : tile("robot", { method: d }))), tile(null)] : [tile("human"), tile("robot"), tile("robot", { method: cols[1] || cols[0] || "" }), tile(null)] };   // 1 human reference, 2 and 3 the two kinematic runs of the first clip
+    st.vw = { type: st.type, count: (DEMO && DEMO.viewer.count) || 3, panel: false, frame: 0, play: false, speed: 1, only: !DEMO, showGap: true, loop: false, replay: "hand_gap", from: 2,
+              tiles: DEMO ? [...DEMO.viewer.defaults.map((d) => (d === "human" ? tile("human") : tile("robot", { method: d.split(":")[0], mode: d.split(":")[1] || "kinematic" }))), tile(null)] : [tile("human"), tile("robot"), tile("robot", { method: cols[1] || cols[0] || "" }), tile(null)] };   // 1 human reference, 2 and 3 the two kinematic runs of the first clip
   }
   return st.vw;
 }
@@ -20,6 +20,13 @@ const runOf = (tl) => {   // {t, col} when this viewer is a kinematic robot run 
   const t = tl.kind === "robot" && tl.mode === "kinematic" ? tileTable(tl) : null, col = t ? t.columns.indexOf(tl.method) : -1;
   return col < 0 ? null : { t, col };
 };
+// A physics viewer (Brian's simulator run, DEMO.physics): the same table column and frames as the kinematic run, its own hand-gap candidate "<method>_physics" in the curves.
+const physicsOf = (tl) => {
+  const t = tl.kind === "robot" && tl.mode === "physics" && DEMO && DEMO.physics && DEMO.physics[tl.clip] ? tileTable(tl) : null, col = t ? t.columns.indexOf(tl.method) : -1;
+  return col < 0 ? null : { t, col, physics: true };
+};
+const anyRun = (tl) => runOf(tl) || physicsOf(tl);
+const candKey = (run) => run.t.columns[run.col] + (run.physics ? "_physics" : "");
 const methodLabel = (m) => candName(m) + (liveTables().some((t) => t.columns.includes(m)) ? "" : " (no results loaded)");
 const methodOptions = () => DATA.viewer.methods;
 const tileSummary = (tl) => [tl.src, (typeById(tl.type) || { name: tl.type }).name, "clip " + tl.clip, ...(tl.kind === "robot" ? [candName(tl.method), modeName(tl.mode), policyName(tl.policy)] : [])].join(" · ");
@@ -67,7 +74,7 @@ function gapSeries(tl) {
   const t = tileTable(tl), cv = t && t.curves;
   if (!cv) return null;
   if (tl.kind === "human") { const w = t.header.windows[0], from = w ? Math.round(w.start_s * t.header.fps) : 0; return { cv, t, vals: cv.human_raw, pair: cv.human_pair_idx, from, to: w ? from + w.frames : cv.human_raw.length }; }
-  const run = runOf(tl), c = run && cv.candidates[t.columns[run.col]];
+  const run = anyRun(tl), c = run && cv.candidates[candKey(run)];
   if (!c) return null;
   const w = runWin(run);
   return { cv, t, vals: c.values, pair: c.pair_idx, from: w.from, to: w.to };
@@ -96,10 +103,10 @@ function clipSwitch() {
     opts.map(([id, txt]) => h("option", { value: id, selected: id === st.type }, txt))));
 }
 function flagsOf(r) {
-  const run = runOf(r.tiles[r.from - 1] || {}), spec = replaySpec(r);
+  const run = anyRun(r.tiles[r.from - 1] || {}), spec = replaySpec(r);
   if (!spec.perFrame) return { flags: [], worst: null, best: null, note: "No per-frame values for this metric in the demo." };
   if (!run || !run.t.curves) return { flags: [], worst: null, best: null, note: "No per-frame gap curve is loaded for that viewer's clip." };
-  const cv = run.t.curves, vals = cv.candidates[run.t.columns[run.col]] && cv.candidates[run.t.columns[run.col]].values;
+  const cv = run.t.curves, vals = cv.candidates[candKey(run)] && cv.candidates[candKey(run)].values;
   if (!vals) return { flags: [], worst: null, best: null, note: "No gap curve for that method." };
   const w = runWin(run), frames = Array.from({ length: Math.max(0, Math.min(w.to, vals.length) - w.from) }, (_, k) => w.from + k), lim = gapLimit(cv, typeById(r.tiles[r.from - 1].type));
   const score = r.replay === "hand_gap" ? (f) => vals[f] : (f) => Math.abs(vals[f] - cv.human_scaled.values[f]);
@@ -226,7 +233,7 @@ function replayCard(r, fl) {
     candidates: Object.fromEntries(Object.entries(cv.candidates).map(([k, c]) => [k, { ...c, values: c.values.map((v, i) => Math.abs(v - cv.human_scaled.values[i])) }])) });
   ui.gapNow = h("p", { class: "mono", text: gapNow(r, Math.round(r.frame)) });
   const box = (label, k, off) => h("label", { class: "small" }, h("input", { type: "checkbox", checked: r[k], disabled: !!off, title: off || null, onchange: (e) => { r[k] = e.target.checked; vsync(); } }), " " + label);
-  const run = runOf(r.tiles[r.from - 1] || {});
+  const run = anyRun(r.tiles[r.from - 1] || {});
   return h("div", { class: "wcard" }, h("h2", { text: "2 · Replay one metric" }), h("div", { class: "line" }, clipSwitch(),
     h("div", { class: "fld" }, h("label", { text: "Show me where" }), h("select", { "aria-label": "Show me where", onchange: (e) => { r.replay = e.target.value; render(); } },
       replayOptions(r).map((x) => h("option", { value: x.id, selected: x.id === r.replay }, x.label + (x.perFrame ? "" : " (no per-frame values)"))))),
@@ -288,11 +295,11 @@ function renderViewer() {
   const setup = h("div", { class: "wcard" }, h("div", { class: "line" },
     h("div", { class: "fld" }, h("span", { text: "How many viewers" }), h("div", { class: "btns", role: "group", "aria-label": "How many viewers" }, VIEWER_COUNTS.map((n) => h("button", { "aria-pressed": String(r.count === n), onclick: () => { r.count = n; if (r.from > n) r.from = 2; render(); } }, String(n))))),
     h("label", { class: "small" }, h("input", { type: "checkbox", checked: true, disabled: true, title: "one timeline drives every viewer for now" }), " Keep all viewers on the same frame")),
-    h("p", { class: "small muted", text: "Start each viewer by choosing its type. Methods: GMR and OmniRetarget for now. Modes: only kinematic replay has results. Policy names are examples: no policy list exists in the repo." }));
+    h("p", { class: "small muted", text: DEMO && DEMO.physics ? "Brian's results: viewer 1 is his kinematic reference, viewer 2 his physics run (his simulator, PD), both in his viewer (" + DEMO.viewer3d.label + "). Change a viewer with Edit." : "Start each viewer by choosing its type. Methods: GMR and OmniRetarget for now. Modes: only kinematic replay has results. Policy names are examples: no policy list exists in the repo." }));
   const watch = h("div", { class: "wcard" }, h("h2", { text: "1 · Watch" }), h("div", { class: "vgrid" }, shownTiles(r).map((_, i) => tileView(r, i))), timeline(r, g, fl));
   const t = (shownTiles(r).map(runOf).find(Boolean) || {}).t;
   const out = h("div", {}, h("h1", { text: "Viewer" }), failBanner(r), h("p", { class: "small muted", text: "Watch one or more runs side by side, then compare their metrics. Each viewer has its own source, type, clip, retargeting method, mode and policy." }),
-    setup, h("div", { class: "vlayout" }, watch, summaryPanel(r)), replayCard(r, fl),
+    setup, h("div", { class: "vlayout" }, watch, summaryPanel(r)), replayCard(r, fl), DEMO && DEMO.physics ? physicsCard(r) : null,
     t ? h("details", { class: "card" }, h("summary", { text: "Report details (from report.json)" }), headerBlock(t), checksLine(t), warningsBlock(t)) : null,
     h("div", { class: "nav" }, h("button", { onclick: () => { location.hash = "#rules"; } }, "Back"), h("button", { class: "primary", onclick: () => { location.hash = "#results"; } }, "Next: see results")));
   vsync();

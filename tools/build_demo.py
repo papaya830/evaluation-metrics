@@ -41,12 +41,19 @@ def main(argv=None) -> int:
     if a.viewer3d:
         v3 = json.loads((Path(a.viewer3d) / "viewer3d.json").read_text())
         shutil.copytree(a.viewer3d, out / "viewer3d")
-        demo["viewer3d"] = {"clip": v3["clip"], "method": v3["method"]}
+        demo["viewer3d"] = {"method": v3["method"], "replays": {v3["clip"]: {"kinematic": "replay"}}}
+    finish(out, demo)
+    print(f"wrote {out / 'index.html'}")
+    return 0
+
+
+def finish(out: Path, demo: dict) -> None:
+    """Write demo.js (the DEMO data and the page code of web/demo_page.js) and load it from index.html. Also used by tools/build_ib_page.py."""
     (out / "demo.js").write_text('"use strict";\nwindow.EM_DEMO = ' + B.embed(demo) + ";\n" + (ROOT / "web" / "demo_page.js").read_text(encoding="utf-8"), encoding="utf-8")
     html = (out / "index.html").read_text(encoding="utf-8").replace('<script defer src="data.js"></script>', '<script defer src="data.js"></script>\n<script defer src="demo.js"></script>')
     (out / "index.html").write_text(html, encoding="utf-8")
-    print(f"wrote {out / 'index.html'}")
-    return 0
+
+
 
 
 if __name__ == "__main__":
