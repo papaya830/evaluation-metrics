@@ -103,8 +103,9 @@ def _descendants(model, bid: int) -> list:
 
 
 def foot_sole_z(model, qpos, foot_bodies) -> np.ndarray:
-    """(T,F) lowest world z of the collision SPHERE geoms (centre z - radius) attached to each foot body
-    or any body below it in the kinematic tree (holosoma's G1 puts its foot spheres on child bodies).
+    """(T,F) lowest world z of the collision SPHERE and CAPSULE geoms attached to each foot body or any body below it
+    in the kinematic tree (holosoma's G1 puts its foot spheres on child bodies; the mjlab G1 has capsules on the ankle link).
+    Sphere: centre z - radius. Capsule: centre z - |axis z| * half length - radius (the axis is the geom frame's z axis).
 
     For the G1 these are the foot contact spheres (4 in the GMR MJCF, 5 in holosoma's), so this is the real
     sole height with the true foot orientation, not an upright assumption. Collision meshes are not used."""
@@ -117,9 +118,9 @@ def foot_sole_z(model, qpos, foot_bodies) -> np.ndarray:
             raise AdapterError(f"foot body {b!r} not in the MJCF")
         bodies = set(_descendants(model, bid))
         g = np.array([k for k in range(model.ngeom) if int(model.geom_bodyid[k]) in bodies
-                      and model.geom_type[k] == mj.mjtGeom.mjGEOM_SPHERE], dtype=int)
+                      and (model.geom_type[k] == mj.mjtGeom.mjGEOM_SPHERE or model.geom_type[k] == mj.mjtGeom.mjGEOM_CAPSULE)], dtype=int)
         if len(g) == 0:
-            raise AdapterError(f"foot body {b!r} has no sphere geoms (on it or below it)")
+            raise AdapterError(f"foot body {b!r} has no sphere geoms (on it or below it; capsule geoms count too)")
         groups.append(g)
     data = mj.MjData(model)
     out = np.empty((len(q), len(groups)))
@@ -127,5 +128,6 @@ def foot_sole_z(model, qpos, foot_bodies) -> np.ndarray:
         data.qpos[:] = q[t]
         mj.mj_kinematics(model, data)
         for f, g in enumerate(groups):
-            out[t, f] = (data.geom_xpos[g, 2] - model.geom_size[g, 0]).min()
+            half = np.where(model.geom_type[g] == mj.mjtGeom.mjGEOM_CAPSULE, np.abs(data.geom_xmat[g, 8]) * model.geom_size[g, 1], 0.0)
+            out[t, f] = (data.geom_xpos[g, 2] - half - model.geom_size[g, 0]).min()
     return out

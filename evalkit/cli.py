@@ -125,6 +125,18 @@ def _cmd_convert(a) -> int:
     return 0
 
 
+def _cmd_convert_ib(a) -> int:
+    from .adapters.ib import convert_reference
+    cfg = load_robot_config(a.robot_config) if a.robot_config else find_robot_config("g1_mjlab")
+    clip = convert_reference(a.reference, a.model, a.import_dir, cfg, clip_id=a.clip, method=a.method, human_fps=a.human_fps)
+    path = save_npz(clip, Path(a.out) / f"{a.clip}_{a.method}.npz")
+    prov = json.loads(clip.provenance)
+    print(f"wrote {path}: {clip.n_frames} frames at {clip.fps:.4f} fps, {clip.n_links} links; {prov['resample']}")
+    if prov["smplx_stand_in"]:
+        print(f"NOTE: {prov['smplx_stand_in_note']}")
+    return 0
+
+
 def _cmd_verify(a) -> int:
     from .adapters.verify import format_verify, verify_clip
     clip = load_npz(a.clip_npz)
@@ -241,6 +253,9 @@ def _cmd_report(a) -> int:
         for cid in dict.fromkeys(str(c.clip_id) for c in clips):
             scn[cid], o = scenario_for_clip(cid, a.clips_config)
             origins.append(f"SCENARIO chosen from the clips config: {o}")
+    from .adapters.ib import report_lines
+    for c in clips:
+        origins += report_lines(c)
     profiles = a.profiles.split(",") if a.profiles else None
     runs = run_report(clips, scn, cfg, profiles, ratio_from=a.ratio_from, height_ratio=a.height_ratio, source_files=sources,
                       floor_height=a.floor_height, theta=a.theta, contact_tolerance_cm=a.tolerance_cm)
@@ -403,6 +418,15 @@ def main(argv=None) -> int:
     c.add_argument("--human-key", default="global_joint_positions")
     c.add_argument("--trim-human-tail", type=int, default=0, help="allow dropping up to N trailing human frames when the robot is shorter (default 0 = refuse)")
     c.set_defaults(fn=_cmd_convert)
+    ib = sub.add_parser("convert-ib", help="convert an InteractionBench reference.json (kinematic) to the common npz")
+    ib.add_argument("--reference", required=True, help="reference.json written by `interactionbench prepare`")
+    ib.add_argument("--model", required=True, help="the MJCF the reference targets (e.g. the staged mjlab g1.xml)")
+    ib.add_argument("--import-dir", required=True, help="the import folder: joint-motion.json and import-receipt.json")
+    ib.add_argument("--clip", required=True), ib.add_argument("--method", default="ib_gmr", help="label of this run in reports (default: ib_gmr)")
+    ib.add_argument("--out", required=True), ib.add_argument("--robot-config", help="default: the g1_mjlab config")
+    ib.add_argument("--human-fps", type=float, default=30.0)
+    ib.set_defaults(fn=_cmd_convert_ib)
+
     v = sub.add_parser("verify-adapter", help="print foot heights, keypoint geometry, alignment, observations")
     v.add_argument("--clip-npz", required=True)
     v.add_argument("--mjcf"), v.add_argument("--paths"), v.add_argument("--robot-config"), v.add_argument("--json")
