@@ -77,3 +77,50 @@ def large_angle_ratio(sim: ClipData, agent: int = 1, limits_from: str = None) ->
     return {"large_angle_ratio": float((np.abs(th) > LARGE_ANGLE_RAD).mean()), "threshold_rad": LARGE_ANGLE_RAD,
             "n_joints": int(th.shape[1]), "n_frames": int(th.shape[0]),
             "mjcf_limits_used": limits_from or "none (fixed 0.5 rad threshold from the PDF)"}
+
+
+def large_angle_stats(theta) -> dict:
+    """PDF 3.5 on a joint-angle array (T,J) in rad: share of joint-frames with |theta| > 0.5 rad (floating base excluded by the caller).
+    Source-free: it works on a kinematic replay too (there it only says how far the retargeted pose bends; the PDF says it matters mainly
+    under physics, where motors enforce limits)."""
+    th = np.asarray(theta, dtype=np.float64)
+    if th.ndim != 2:
+        raise ValueError(f"theta must be (T,J), got {th.shape}")
+    return {"large_angle_ratio": float((np.abs(th) > LARGE_ANGLE_RAD).mean()), "threshold_rad": LARGE_ANGLE_RAD,
+            "n_joints": int(th.shape[1]), "n_frames": int(th.shape[0])}
+
+
+def mpjpe(pos_sim, pos_ref) -> dict:
+    """PDF 3.1 / 5.1: mean over frames and joints of ||FK(physics) - FK(kinematic reference)||, in m. Arrays (T,J,3), same joints."""
+    a, b = np.asarray(pos_sim, dtype=np.float64), np.asarray(pos_ref, dtype=np.float64)
+    if a.shape != b.shape or a.ndim != 3 or a.shape[-1] != 3:
+        raise ValueError(f"pos_sim and pos_ref must both be (T,J,3), got {a.shape} and {b.shape}")
+    return {"mpjpe_m": float(np.linalg.norm(a - b, axis=-1).mean()), "n_frames": int(a.shape[0]), "n_joints": int(a.shape[1])}
+
+
+def _rotmat_wxyz(q) -> np.ndarray:
+    q = np.asarray(q, dtype=np.float64)
+    q = q / np.linalg.norm(q, axis=-1, keepdims=True)
+    w, x, y, z = q.T
+    return np.stack([np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], -1),
+                     np.stack([2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)], -1),
+                     np.stack([2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], -1)], -2)
+
+
+def local_tracking_error(pos_sim, pos_ref, q_anchor_sim, q_anchor_ref, anchor: int) -> dict:
+    """PDF 3.2 (position part): anchor-centred error. Per frame the reference bodies are moved by the yaw-only rotation
+    R_delta = Rz(yaw(R_anchor_sim R_anchor_ref^T)) about the reference anchor and put at p_delta = (anchor_sim x, anchor_sim y, anchor_ref z):
+        p_des_b = R_delta (p_ref_b - p_ref_anchor) + p_delta,   error = mean over bodies and frames of ||p_des_b - p_sim_b||  (m).
+    `anchor` indexes the anchor link in the (T,J,3) arrays; q_anchor_* are its wxyz quaternions (the root for the pelvis). The orientation,
+    velocity and angular-velocity versions the PDF also mentions are not computed."""
+    s, r = np.asarray(pos_sim, dtype=np.float64), np.asarray(pos_ref, dtype=np.float64)
+    if s.shape != r.shape or s.ndim != 3:
+        raise ValueError(f"pos_sim and pos_ref must both be (T,J,3), got {s.shape} and {r.shape}")
+    Rs, Rr = _rotmat_wxyz(q_anchor_sim), _rotmat_wxyz(q_anchor_ref)
+    M = np.einsum("tij,tkj->tik", Rs, Rr)                       # R_sim R_ref^T
+    yaw = np.arctan2(M[:, 1, 0], M[:, 0, 0])
+    c, sn = np.cos(yaw), np.sin(yaw)
+    Rd = np.zeros((len(yaw), 3, 3)); Rd[:, 0, 0], Rd[:, 0, 1], Rd[:, 1, 0], Rd[:, 1, 1], Rd[:, 2, 2] = c, -sn, sn, c, 1.0
+    pd = np.stack([s[:, anchor, 0], s[:, anchor, 1], r[:, anchor, 2]], -1)
+    des = np.einsum("tij,tbj->tbi", Rd, r - r[:, anchor:anchor + 1]) + pd[:, None, :]
+    return {"local_position_error_m": float(np.linalg.norm(des - s, axis=-1).mean()), "n_frames": int(s.shape[0]), "n_bodies": int(s.shape[1])}

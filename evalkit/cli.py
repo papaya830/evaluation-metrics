@@ -259,6 +259,15 @@ def _cmd_report(a) -> int:
     profiles = a.profiles.split(",") if a.profiles else None
     runs = run_report(clips, scn, cfg, profiles, ratio_from=a.ratio_from, height_ratio=a.height_ratio, source_files=sources,
                       floor_height=a.floor_height, theta=a.theta, contact_tolerance_cm=a.tolerance_cm)
+    physics_part = ""
+    if a.ib_outcome:
+        from .ib_physics import attach_outcomes, physics_text
+        pairs = lambda items: dict(x.split("=", 1) for x in items)
+        outcomes, models = pairs(a.ib_outcome), pairs(a.ib_model)
+        if sorted(outcomes) != sorted(models):
+            raise SystemExit("--ib-outcome and --ib-model must be given for the same clip ids")
+        attach_outcomes(runs, clips, outcomes, models, lambda prof: cfg.with_profile(prof), lambda cid: scn[cid] if isinstance(scn, dict) else scn)
+        physics_part = physics_text(runs)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     expect = None
@@ -283,7 +292,7 @@ def _cmd_report(a) -> int:
             pdf_wrist_text(runs, expect=expect, tau=expect[1] if expect else 0.2), penetration_text(runs, existing), comparison_tables(runs),
             observations_text(runs, _limits_by_model({"GMR MJCF": mg, "holosoma MJCF": mh})), metrics_text()]
     scn_names = sorted({r.result['meta']['scenario'] for r in runs})
-    parts = [*origins, "\n".join(sel), *( [warnings_text(runs)] if a.only_selected else full), references_footer(keys, scn_names)]
+    parts = [*origins, "\n".join(sel), *( [warnings_text(runs)] if a.only_selected else full), physics_part, references_footer(keys, scn_names)]
     text = "\n\n".join(p for p in parts if p)
     (out / "report.txt").write_text(text + "\n")
     print(text)
@@ -453,6 +462,9 @@ def main(argv=None) -> int:
     rp.add_argument("--metrics", help="presets and/or registry keys, comma separated (default: quick): selected-metrics table, footers, plots")
     rp.add_argument("--only-selected", action="store_true", help="print only the selected-metrics table, warnings and footer (JSON/CSV stay complete)")
     rp.add_argument("--trim-human-tail", type=int, default=0, help="as in `convert`")
+    rp.add_argument("--ib-outcome", action="append", default=[], metavar="CLIP=RUN_DIR",
+                    help="add the physics section for clip CLIP from an InteractionBench outcome folder (run.sqlite3 + reference.json); repeatable")
+    rp.add_argument("--ib-model", action="append", default=[], metavar="CLIP=MODEL.xml", help="the MJCF the outcome's robots use (needed with --ib-outcome)")
     rp.add_argument("--expect-f1", default="gmr@0.2=0.586", metavar="METHOD@TAU=VALUE",
                     help="a REPORTED F1 to check against (default: the PDF's GMR F1 at 0.2 m); pass '' to skip")
     rp.set_defaults(fn=_cmd_report)
