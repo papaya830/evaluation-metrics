@@ -6,7 +6,7 @@ const frameInfo = (tl) => { const run = tl.kind === "human" ? "human" : tl.mode 
 const frameUrl = (tl, f) => { const c = frameInfo(tl); return c ? "frames/" + tl.clip + "/" + c.run + "/" + String(Math.min(f, c.n_frames - 1)).padStart(4, "0") + ".jpg" : null; };
 const frameCache = new Map();   // url -> Image, so stepping and playing never wait for the file
 const GAP_COLORS = { normal: "#1D9E75", flagged: "#EF9F27", worst: "#E24B4A", fail: "#B3261E" };   // the hand-gap line: green, orange on a flagged frame, red on the worst frame
-function demoPane(tl, i, color) {
+function framesPane(tl, i, color) {
   const c = frameInfo(tl);
   if (!c) return null;   // no run: the v1 box says "no data for this run"
   const img = h("img", { class: "vimg", alt: "Viewer " + (i + 1) + ": " + (tl.kind === "human" ? "human mocap" : candName(tl.method)) + " replay", style: "width:100%;height:auto;display:block;background:#fff" });
@@ -37,7 +37,48 @@ function demoGap(x, f) {   // draw the gap of this pane's run at frame f
   x.label.textContent = fmt(v) + " cm" + (kind === "fail" ? " (past the limit)" : kind === "worst" ? " (worst)" : "");
   x.label.setAttribute("x", (a[0] + b[0]) / 2); x.label.setAttribute("y", Math.min(a[1], b[1]) - 9);
 }
+// ---- the embedded InteractionBench viewer (third_party/ib_viewer): the pane of ONE run (DEMO.viewer3d: clip, method), when its build is in the folder --------------
+// The page's frame counter stays in charge: demoFrames(f) sends every frame to the viewer (window.ibViewer.seek); the viewer's own controls are hidden.
+// The hand-gap line cannot be drawn over this view, so the gap of the current frame is written next to it, from the same series the charts use.
+// If the viewer does not report ready within V3_WAIT_MS (build missing, served from file://, no WebGL) the pane falls back to the rendered frames.
+const V3_WAIT_MS = 15000;
+const v3On = (tl) => !!(DEMO.viewer3d && tl.kind === "robot" && tl.mode === "kinematic" && tl.method === DEMO.viewer3d.method && tl.clip === DEMO.viewer3d.clip && frameInfo(tl));
+function demoPane(tl, i, color) {
+  if (!v3On(tl)) return framesPane(tl, i, color);
+  const c = frameInfo(tl), s = gapSeries(tl), lim = s ? gapLimit(s.cv, typeById(tl.type)) : null, stats = s && lim ? gapStats(s, lim.cm) : null;
+  const frame = h("iframe", { title: "Viewer " + (i + 1) + ": " + candName(tl.method) + " replay (InteractionBench viewer)", src: "viewer3d/index.html", style: "width:100%;aspect-ratio:16/9;border:0;display:block;background:#1a2036" });
+  const cap = h("p", { class: "small muted", text: "Loading the 3D viewer…" }), gap = h("p", { class: "mono", "aria-live": "off" });
+  const box = h("div", { style: "border:3px solid " + color + ";border-radius:6px;overflow:hidden;line-height:0" }, frame), wrap = h("div", {}, box, cap, gap);
+  const x = { tl, c, s, lim, stats, frame, cap, gap, ready: false, reported: null, sent: null };
+  x.timer = setTimeout(() => { if (x.ready) return; const fb = framesPane(tl, i, color); wrap.replaceWith(fb); ui.v3 = (ui.v3 || []).filter((y) => y !== x); }, V3_WAIT_MS);
+  (ui.v3 = ui.v3 || []).push(x);
+  return wrap;
+}
+window.addEventListener("message", (e) => {
+  const d = e.data;
+  if (!d || (d.type !== "ib-ready" && d.type !== "ib-frame")) return;
+  const x = (ui.v3 || []).find((y) => y.frame.contentWindow === e.source);
+  if (!x) return;
+  if (d.type === "ib-ready") { x.ready = true; clearTimeout(x.timer); x.sent = null; demoFrames(Math.round(vw().frame)); return; }
+  x.reported = d.frame;
+  v3Caption(x, Math.round(vw().frame));
+});
+function v3Caption(x, f) {
+  const n = x.c.n_frames, last = f > n - 1;
+  x.cap.textContent = x.c.kind + " · " + n + " frames at " + x.c.fps + " fps · " + (last ? "run ended at frame " + (n - 1) : "frame " + f) + (x.ready ? " · the viewer shows frame " + x.reported : "");
+}
+function v3Gap(x, f) {   // the hand-gap value of this frame, with the same flagged / worst / past-the-limit wording as the line on the JPEG panes
+  const v = x.s && x.s.vals[Math.min(f, x.c.n_frames - 1)];
+  if (v === undefined || !x.lim) { x.gap.textContent = ""; return; }
+  const k = Math.min(f, x.c.n_frames - 1), hard = x.lim.hard != null && v > x.lim.hard && k >= x.s.from && k < x.s.to;
+  x.gap.textContent = "Hand gap now: " + fmt(v) + " cm" + (hard ? " (past the hard limit)" : k === x.stats.worst ? " (worst frame)" : x.stats.flags.includes(k) ? " (flagged)" : "");
+}
 function demoFrames(f) {   // called by vsync: every viewer shows the same frame number
+  for (const x of ui.v3 || []) {
+    const k = Math.min(f, x.c.n_frames - 1);
+    if (x.ready && x.sent !== k) { x.sent = k; try { x.frame.contentWindow.ibViewer.seek(k); } catch (e) { x.ready = false; } }
+    v3Caption(x, f); v3Gap(x, f);
+  }
   for (const x of ui.imgs || []) {
     const fi = Math.min(f, x.c.n_frames - 1);
     x.img.src = frameUrl(x.tl, f);
