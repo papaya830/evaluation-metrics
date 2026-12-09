@@ -50,8 +50,6 @@ jobs:
   full-suite:
     name: full suite / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    # Windows is informative only: the rest of the evaluator has not been qualified on Windows yet, and its failures must not hide the portable job's result.
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:

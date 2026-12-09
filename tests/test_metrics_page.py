@@ -57,7 +57,7 @@ def test_builder_leaves_the_input_byte_identical_and_writes_a_new_folder(report,
     before = report.read_bytes()
     out = B.build_page([report], tmp_path / "out" / "page")
     assert report.read_bytes() == before and out.name == "index.html" and (out.parent / "data.js").read_text().count("EM_DATA.data =") == 1
-    assert sorted(str(f.relative_to(out.parent)) for f in out.parent.rglob("*") if f.is_file()) == sorted(
+    assert sorted(f.relative_to(out.parent).as_posix() for f in out.parent.rglob("*") if f.is_file()) == sorted(
         ["index.html", "config.js", "data.js", "css/page.css", *(f"js/{f.name}" for f in sorted((SRC / "js").glob("*.js"))), "js/05_builder.js", "js/10_rules.js"])
 
 
