@@ -178,7 +178,7 @@ def test_js_core_matches_python_on_errors_dump_parse_and_counts(tables):
 def test_rules_tab_renders_the_steps_and_the_define_tab_keeps_its_note(tmp_path, report):
     res = _run_page(tmp_path, report, hash_="#rules")
     txt = res["rootText"]
-    for s in ("Applies to 1 clip: 377 (InterHuman).", "Scenario file this page writes", "Export scenario and rules", "Load a preset", "Preview on clip 377", "Built-in v1 rule (guessed thresholds)"):
+    for s in ("Applies to 1 clip: 377 (InterHuman).", "Scenario file this page writes", "Export scenario and rules", "Load a preset", "Preview on clip 377", "Built-in rule (thresholds: basis not recorded)"):
         assert s in txt, s
     assert [x[2] for x in res["tabs"]][:2] == ["Library", "Rules"]
     define = _run_page(tmp_path, report, hash_="#define")

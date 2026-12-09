@@ -1,6 +1,7 @@
 """`evalkit export-long`: headline values of the selected metrics from a report.json, in the long format plot_metrics.py reads.
 
-Columns: clip, variant, stage, metric, value, unit, better, degenerate, source. Values are read from report.json and written
+Columns: clip, variant, stage, metric, value, unit, better, degenerate, source, threshold, threshold_basis, threshold_origin (the thresholds the
+metric depends on, each one's basis and whether its value is the shipped default or a user value). Values are read from report.json and written
 unchanged (the only conversion is metres -> cm for the gap metrics, which report.json stores in metres). Primary keypoint
 profile only. A selected metric that cannot run gets no row, and ONE reason line is printed for it (never silent).
 """
@@ -12,11 +13,12 @@ import math
 from pathlib import Path
 
 from .registry import DEFAULT_SELECTION, load_registry, resolve
+from .thresholds import describe_for_metric
 from .registry import effective_key
 from .selection import applies, headline, metric_status
 
 PRIMARY_PROFILE = "anatomical"
-LONG_COLUMNS = ["clip", "variant", "stage", "metric", "value", "unit", "better", "degenerate", "source"]
+LONG_COLUMNS = ["clip", "variant", "stage", "metric", "value", "unit", "better", "degenerate", "source", "threshold", "threshold_basis", "threshold_origin"]
 
 
 def long_rows(records: list, keys, profile: str = PRIMARY_PROFILE):
@@ -39,8 +41,10 @@ def long_rows(records: list, keys, profile: str = PRIMARY_PROFILE):
             for metric, value, unit, better, degen in headline(k, res):
                 if any(r["clip"] == rec["clip_id"] and r["variant"] == rec["variant"] and r["metric"] == metric for r in rows):
                     continue                  # an alias and its explicit key selected together
+                th, basis, origin = describe_for_metric(k, res["meta"].get("thresholds"))
                 rows.append({"key": k, "clip": rec["clip_id"], "variant": rec["variant"], "stage": stage, "metric": metric, "value": value,
-                             "unit": unit, "better": better, "degenerate": degen, "source": res["meta"]["source"]})
+                             "unit": unit, "better": better, "degenerate": degen, "source": res["meta"]["source"],
+                             "threshold": th, "threshold_basis": basis, "threshold_origin": origin})
     return rows, not_run
 
 

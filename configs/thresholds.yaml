@@ -1,0 +1,85 @@
+# Basis of every threshold the tool uses that is NOT part of a scenario file (a scenario's own thresholds carry their basis in the scenario YAML, `basis:`).
+# basis: guess      a starting value we picked; not checked against anything
+#        reported   taken from a paper, dataset or document, named in `source`; the source itself is NOT re-checked here
+#        observed   measured on the data in hand (named in `source`)
+#        calibrated tuned using clips somebody marked good or bad
+# The VALUE is not stored here: the value a run used is recorded in report.json (meta.thresholds). `defined_in` says where the shipped default lives
+# and `changeable` where a user can change it today. tests/test_thresholds.py checks that this file covers every threshold the code reports.
+thresholds:
+  skating.theta_m_s:
+    name: Foot skating speed threshold
+    unit: m/s
+    basis: guess
+    source: "not stated in docs/metrics.pdf 2.1 or in the OmniRetarget paper: our own choice; the report sweeps 0.05, 0.1, 0.2, 0.5"
+    defined_in: "evalkit/metrics/kinematic.py DEFAULT_THETA_M_S"
+    changeable: "CLI --theta (report, run)"
+  skating.near_ground_m:
+    name: Near-ground foot height (skating and its stance denominator)
+    unit: m
+    basis: reported
+    source: "docs/metrics.pdf 2.1 (foot height h_t < 0.05 m)"
+    defined_in: "evalkit/metrics/kinematic.py NEAR_GROUND_M"
+    changeable: "code constant only (run_clip/foot_skating argument near_ground; no CLI flag, no config)"
+  floor.height_m:
+    name: Floor height for penetration and skating
+    unit: m
+    basis: guess
+    source: "the floor is assumed at z = 0 and no floor snap is applied; not read from the scene"
+    defined_in: "evalkit/cli.py --floor-height default"
+    changeable: "CLI --floor-height (report, run)"
+  contact.tolerance_cm:
+    name: Inter-robot intended-contact tolerance
+    unit: cm
+    basis: guess
+    source: "how deep an overlap on an intended contact pair may be before it counts; our own choice"
+    defined_in: "evalkit/metrics/kinematic.py DEFAULT_CONTACT_TOLERANCE_CM"
+    changeable: "CLI --tolerance-cm (report, run)"
+  f1.taus_m:
+    name: Contact distance thresholds of precision / recall / F1
+    unit: m
+    basis: reported
+    source: "docs/metrics.pdf 4.3 (tau in {0.2, 0.35, 0.5} m, Beyond Mimicry Table 1); contact preservation uses 0.35 m (PDF 2.5)"
+    defined_in: "evalkit/metrics/interaction.py DEFAULT_F1_TAUS_M"
+    changeable: "code argument run_clip(f1_taus=...) only; no CLI flag, no config"
+  fall.rule_a.pelvis_z_m:
+    name: Fall rule A, pelvis height
+    unit: m
+    basis: reported
+    source: "InteractionBench docs/scope.md (Brian Del Carpio): pelvis below 0.45 m for at least 0.2 s; he calls these 'diagnostic criteria chosen for this investigation'"
+    defined_in: "evalkit/ib_physics.py FALL_Z_M"
+    changeable: "code constant only"
+  fall.rule_a.min_duration_s:
+    name: Fall rule A, time below the height
+    unit: s
+    basis: reported
+    source: "InteractionBench docs/scope.md (Brian Del Carpio), same sentence as the 0.45 m"
+    defined_in: "evalkit/ib_physics.py FALL_MIN_S"
+    changeable: "code constant only"
+  fall.rule_a.torso_force_n:
+    name: Fall rule B (torso or pelvis on the floor), contact force
+    unit: N
+    basis: guess
+    source: "our own choice; InteractionBench's docs say 'any contact between the pelvis or torso and the floor' and give no force"
+    defined_in: "evalkit/ib_physics.py TORSO_FORCE_N"
+    changeable: "code constant only"
+  fall.rule_c.height_error_m:
+    name: Fall rule C, height error of the anchor or an end effector
+    unit: m
+    basis: reported
+    source: "docs/metrics.pdf 3.4 (Fall Rate): z error above 0.25 m"
+    defined_in: "evalkit/metrics/physics.py FALL_Z_M"
+    changeable: "code constant only"
+  fall.rule_c.rotation_error_rad:
+    name: Fall rule C, anchor rotation error
+    unit: rad
+    basis: reported
+    source: "docs/metrics.pdf 3.4 (Fall Rate): rotation error above 0.8 rad"
+    defined_in: "evalkit/metrics/physics.py FALL_ROT_RAD"
+    changeable: "code constant only"
+  large_angle.threshold_rad:
+    name: Large joint angle
+    unit: rad
+    basis: reported
+    source: "docs/metrics.pdf 3.5 (BeyondMimic Table 2): joint angle above 0.5 rad"
+    defined_in: "evalkit/metrics/physics.py LARGE_ANGLE_RAD"
+    changeable: "code constant only"

@@ -4,7 +4,17 @@
 //
 // Scenario file layout: "# comment" lines, then one `key: <JSON>` line per top-level key. That is valid YAML, so evalkit loads it like any scenario.
 // shortcut: importing reads only this layout, not hand-written block YAML; upgrade to a YAML parser if people import other layouts.
-const SCENARIO_KEYS = ["name", "tuned", "expect_contact", "contact_pairs", "trigger", "phases", "success", "torso_box", "sanity", "metric_scope", "hard_limits"];
+const SCENARIO_KEYS = ["name", "tuned", "expect_contact", "contact_pairs", "trigger", "phases", "success", "torso_box", "sanity", "metric_scope", "hard_limits", "basis", "provenance"];
+// A value the user sets on the Rules page rests on nothing but their choice: its basis becomes a stated guess and the file records that this page wrote it.
+// `drop` lists thresholds that no longer exist (an edited success rule loses the paper's std and wrists/agents options). Returns the doc.
+const USER_BASIS = { basis: "guess", source: "set by the user on the Rules page; no source given" };
+function markUser(doc, keys, drop) {
+  doc.basis = { ...(doc.basis || {}) };
+  for (const k of keys) doc.basis[k] = { ...USER_BASIS };
+  for (const k of drop || []) delete doc.basis[k];
+  doc.provenance = { created_by: "rules_page" };
+  return doc;
+}
 const SUCCESS_TYPES = ["handshake", "hug", "distance_duration", "none"];
 const scenarioText = (doc, note) => "# " + note + "\n" + SCENARIO_KEYS.filter((k) => k in doc).map((k) => k + ": " + JSON.stringify(doc[k])).join("\n") + "\n";
 
@@ -97,5 +107,5 @@ function matchOwn(name, cands) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { scenarioText, scenarioErrors, parseScenario, scopeFor, parseOwn, ownFileText, matchOwn, OWN_TEMPLATE };
+  module.exports = { markUser, USER_BASIS, scenarioText, scenarioErrors, parseScenario, scopeFor, parseOwn, ownFileText, matchOwn, OWN_TEMPLATE };
 }

@@ -18,7 +18,8 @@ from .keypoints import (AWD_ROLES, DEFAULT_HUMAN_KEYPOINTS, HUMAN_FOOT_JOINTS, R
                         hand_point, human_keypoints, robot_keypoints)
 from .metrics.interaction import (DEFAULT_F1_TAUS_M, awd, contact_f1_by_tau, hand_gap, jpe,
                                   wrist_in_torso_share)
-from .metrics.kinematic import (DEFAULT_CONTACT_TOLERANCE_CM, DEFAULT_THETA_M_S,
+from . import thresholds as TH
+from .metrics.kinematic import (DEFAULT_CONTACT_TOLERANCE_CM, DEFAULT_THETA_M_S, NEAR_GROUND_M,
                                 DEFAULT_THETA_SWEEP_M_S, contact_preservation, foot_floor_penetration_tol,
                                 foot_floor_penetration_variants, foot_sliding_holosoma_style,
                                 foot_skating, foot_skating_theta_sweep, inter_robot_penetration, jerk_vs_human,
@@ -112,7 +113,7 @@ def _penetration_block(fp, sole, fixed_offset, floor_height) -> dict:
 def run_clip(clip, scn, cfg, *, floor_height: float = 0.0, theta: float = DEFAULT_THETA_M_S,
              contact_tolerance_cm: float = DEFAULT_CONTACT_TOLERANCE_CM, f1_taus=DEFAULT_F1_TAUS_M,
              sweep_taus=DEFAULT_SWEEP_TAUS_M, sweep_ks=DEFAULT_SWEEP_KS, height_ratio: float = None,
-             height_ratio_source: str = None, source_file: str = None) -> dict:
+             height_ratio_source: str = None, source_file: str = None, threshold_origins: dict = None) -> dict:
     """height_ratio: ONE fixed robot/human ratio for a whole comparison (so AWD scaling and the robot torso-box depth
     do not differ between methods). If None it is estimated from this clip alone."""
     T, names = clip.n_frames, clip.link_names
@@ -248,6 +249,7 @@ def run_clip(clip, scn, cfg, *, floor_height: float = 0.0, theta: float = DEFAUL
                                                       "box surface. Source definition unverified: both reported")
         if wants("success", "in_window") and scn.success["type"] != "none":
             inwin["success"] = _success_variants(scn, series_r, mask, r1, r2, pairs, box, ratio)
+            _label_success(inwin["success"], scn)
         if wants("wrist_in_torso", "in_window"):
             inwin["wrist_in_torso"] = {
                 "robot": wrist_in_torso_share(r1, r2, mask, *box, depth_scale=ratio),
@@ -293,6 +295,14 @@ def run_clip(clip, scn, cfg, *, floor_height: float = 0.0, theta: float = DEFAUL
         warnings.append("pd_pinned_root: the root is pinned to the reference at every substep, so fall rate, mutual fall "
                         "rate and global tracking error are 0 by construction and are not reported")
 
+    # every threshold this result used, with its basis and where its value came from (evalkit.thresholds; nothing here changes a value)
+    o = threshold_origins or {}
+    th = {**scn.thresholds(),
+          "skating.theta_m_s": TH.global_entry("skating.theta_m_s", float(theta), o.get("skating.theta_m_s"), DEFAULT_THETA_M_S, True),
+          "skating.near_ground_m": TH.global_entry("skating.near_ground_m", NEAR_GROUND_M, o.get("skating.near_ground_m")),
+          "floor.height_m": TH.global_entry("floor.height_m", float(floor_height), o.get("floor.height_m"), 0.0, True),
+          "contact.tolerance_cm": TH.global_entry("contact.tolerance_cm", float(contact_tolerance_cm), o.get("contact.tolerance_cm"), DEFAULT_CONTACT_TOLERANCE_CM, True),
+          "f1.taus_m": TH.global_entry("f1.taus_m", [float(t) for t in f1_taus], o.get("f1.taus_m"), list(DEFAULT_F1_TAUS_M), True)}
     result = {
         "meta": {
             "clip_id": clip.clip_id, "method": clip.method, "robot": clip.robot, "source": clip.source,
@@ -312,6 +322,7 @@ def run_clip(clip, scn, cfg, *, floor_height: float = 0.0, theta: float = DEFAUL
             "hand_offset_m": {k: list(v) for k, v in cfg.hand_offset_m.items()},
             "human_keypoint_check": kcheck, "keypoint_profile": cfg.keypoint_profile,
             "keypoint_links": dict(cfg.keypoints), "hand_gap_point": hand_point(cfg),
+            "thresholds": th, "threshold_summary": TH.summary_text(TH.summarize(th)),
             "provenance": prov,
         },
         "scenario": ana.to_dict(),
@@ -367,6 +378,14 @@ def _exclusion_set_block(clip, scn, cfg, radii, cpairs, tol_cm) -> dict:
     blk["note"] = ("`inter_robot_penetration` (above) is set 1. Set 2 adds rubber_hand x torso. hand x head and hand x hand are in "
                    "neither set and are counted from depth > 0 in both.")
     return blk
+
+
+def _label_success(variants: dict, scn) -> None:
+    """The yes/no's label says whether its distance is the shipped default or a user value (windows.py only knows the number)."""
+    e = scn.thresholds().get("success.dist_m")
+    for v in variants.values():
+        if isinstance(v, dict) and "threshold_label" in v and e:
+            v["threshold_label"] = TH.threshold_phrase(e["value"], e["unit"], e["origin"])
 
 
 def _success_variants(scn, series_r, mask, r1, r2, pairs, box, ratio) -> dict:

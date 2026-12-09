@@ -77,7 +77,7 @@ def _cmd_run(a) -> int:
     cfg = (load_robot_config(a.robot_config) if a.robot_config else find_robot_config(clip.robot)
            ).with_profile(a.keypoint_profile)
     result = run_clip(clip, scn, cfg, floor_height=a.floor_height, theta=a.theta,
-                      contact_tolerance_cm=a.tolerance_cm)
+                      contact_tolerance_cm=a.tolerance_cm, threshold_origins=a.threshold_origins)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{clip.clip_id}_{clip.method}_{scn.name}.json"
@@ -268,7 +268,7 @@ def _cmd_report(a) -> int:
         origins += report_lines(c)
     profiles = a.profiles.split(",") if a.profiles else None
     runs = run_report(clips, scn, cfg, profiles, ratio_from=a.ratio_from, height_ratio=a.height_ratio, source_files=sources,
-                      floor_height=a.floor_height, theta=a.theta, contact_tolerance_cm=a.tolerance_cm)
+                      floor_height=a.floor_height, theta=a.theta, contact_tolerance_cm=a.tolerance_cm, threshold_origins=a.threshold_origins)
     physics_part = ""
     if a.ib_outcome:
         from .ib_physics import attach_outcomes, physics_text
@@ -410,6 +410,15 @@ def _cmd_synth(a) -> int:
     return 0
 
 
+THRESHOLD_FLAGS = {"--theta": "skating.theta_m_s", "--floor-height": "floor.height_m", "--tolerance-cm": "contact.tolerance_cm"}
+
+
+def threshold_origins(argv) -> dict:
+    """threshold key -> 'CLI flag --x' for each threshold flag given on the command line (even when it repeats the default: the user set it)."""
+    given = {t.split("=", 1)[0] for t in argv if str(t).startswith("--")}
+    return {k: f"CLI flag {flag}" for flag, k in THRESHOLD_FLAGS.items() if flag in given}
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="evalkit", description="Interaction retargeting metrics")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -548,6 +557,7 @@ def main(argv=None) -> int:
     s.add_argument("--out", required=True)
     s.set_defaults(fn=_cmd_synth)
     a = p.parse_args(argv)
+    a.threshold_origins = threshold_origins(sys.argv[1:] if argv is None else argv)
     return a.fn(a)
 
 

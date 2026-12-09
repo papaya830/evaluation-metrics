@@ -47,7 +47,7 @@ function stepLines(ty, r, t, live) {
   return card(6, "Your pass/fail lines", "A pass/fail line turns a measured number into \"met\" or \"not met\". You decide where each line sits. The tool never decides for you.",
     h("div", { class: "wcard" }, h("b", { text: "How a line works" }), h("ol", {},
       h("li", {}, h("b", { text: "Pick a metric" }), " you chose in step 4, for example Hand gap."),
-      h("li", {}, h("b", { text: "Say which direction is good." }), " \"At most\" fits metrics where smaller is better (hand gap, robot overlap, foot skating). \"At least\" fits metrics where bigger is better (contact preserved)."),
+      h("li", {}, h("b", { text: "Say which direction is good." }), " \"At most\" keeps a metric small (for example hand gap, robot overlap, foot skating) and \"At least\" keeps it large (for example contact preserved). Which direction is good is your decision, not the tool's."),
       h("li", {}, h("b", { text: "Give a value" }), " in the metric's own units, such as 30 cm.")),
       h("p", { class: "small muted", text: "Every robot run on a clip of this type is then marked met or not met for that line. A metric with no line is still measured and shown, just without a verdict." })),
     h("p", { class: "glabel", text: "Your lines for " + ty.name }), lines.length ? lines : h("p", { class: "small muted", text: "None yet." }),
@@ -65,15 +65,15 @@ function stepLines(ty, r, t, live) {
     r.errs && r.errs.length ? h("ul", { class: "errs", role: "alert" }, r.errs.map((e) => h("li", { text: e }))) : null,
     limErr,
     h("div", {}, h("span", { class: "small muted", text: "Reads as" }), reads),
-    h("p", { class: "glabel", text: "Suggested starting points for " + ty.name }),
-    h("p", { class: "small muted", text: "Not recommendations. Each one says where its number comes from, so you can judge it." }),
+    h("p", { class: "glabel", text: "Shipped example values for " + ty.name }),
+    h("p", { class: "small muted", text: "Examples, not recommendations: values that ship with the tool so you can see how a line reads. Each shows its basis; \"Use\" copies it into your lines and you can change it." }),
     suggested.length ? suggested.map((x) => h("div", { class: "fld" }, h("span", { text: ruleSentence(tab, x) }), sourceTag(x.value.source),
       h("button", { onclick: () => { addLine(ty, r, { metric: x.metric, must_be: x.must_be, value: String(x.value.value), source: x.value.source }); render(); } }, "Use")))
       : h("p", { class: "small muted", text: "None for this type." }),
-    h("p", { class: "glabel", text: "Where a suggested number comes from" }),
+    h("p", { class: "glabel", text: "Where a number comes from" }),
     [["guess", "A starting value we picked. Not checked against anything."], ["reported", "A value taken from a paper or dataset, with the source named."],
      ["observed", "Measured on the human mocap clips you have, for example the largest hand gap a person showed."], ["calibrated", "Tuned using clips you marked as good or bad."]]
-      .map(([k, txt]) => h("div", { class: "fld" }, st_chip(k === "guess" ? "guess" : "todo", k), h("span", { class: "small", text: txt }))));
+      .map(([k, txt]) => h("div", { class: "fld" }, st_chip(k, k), h("span", { class: "small", text: txt }))));
 }
 
 // ---- right column: preview (easy to drop: delete this function and its one call), scenario file, export / import ---------------------------

@@ -33,10 +33,10 @@ def test_export_core_writes_csv_with_run_lines_and_a_zip_python_can_open():
     for text in (r["table"], r["long"], r["flagged"]):
         assert text.startswith("# Viewer 2: source=InterHuman; type=handshake; clip=377; method=gmr; mode=kinematic; policy=none\n# Viewer 3:") and "policy=Policy 1" in text
     t = list(csv.reader(line for line in r["table"].splitlines() if not line.startswith("#")))
-    assert t[0] == ["group", "metric", "unit", "your line", "Viewer 2 value", "Viewer 2 status", "Viewer 3 value", "Viewer 3 status"] and t[1][4:] == ["29.4", "met", "15.4", "met"] and t[2][-2:] == ["", "no data"]
+    assert t[0] == ["group", "metric", "unit", "your line", "thresholds used", "threshold basis", "threshold origin", "Viewer 2 value", "Viewer 2 status", "Viewer 3 value", "Viewer 3 status"] and t[1][7:] == ["29.4", "met", "15.4", "met"] and t[2][-2:] == ["", "no data"]
     long = list(csv.DictReader(line for line in r["long"].splitlines() if not line.startswith("#")))
     assert len(long) == 4 and long[1]["viewer"] == "Viewer 3" and long[1]["policy"] == "Policy 1" and long[1]["value"] == "15.4" and long[2]["status"] == "no line"
-    assert r["flagged"].splitlines()[-1] == "Viewer 2,Hand gap,68,2.269,32.1"
+    assert r["flagged"].splitlines()[-1] == "Viewer 2,Hand gap,68,2.269,32.1,,"          # the two new threshold columns are empty when the flag carries none
     import base64
     z = zipfile.ZipFile(io.BytesIO(base64.b64decode(r["zip"])))
     assert z.testzip() is None and z.namelist() == ["a.csv", "sub/é.png"] and z.read("a.csv") == b"x,y\n1,2\n" and z.read("sub/é.png") == bytes([137, 80, 78, 71, 0, 255, 1])

@@ -74,7 +74,7 @@ function windowNote(g) {
 function gapLimit(cv, ty) {
   const rule = ty && cv.metric && linesDoc(ty).rules.find((x) => x.metric === cv.metric && x.must_be === "at_most");
   if (rule) return { cm: rule.value.value, src: "your passing target", hard: rule.hard_limit ? rule.hard_limit.value : null };
-  return { cm: cv.threshold_cm, src: cv.rule && cv.rule.dist_m ? "stored default: the scenario's success distance" : "stored default, a guess", hard: null };
+  return { cm: cv.threshold_cm, src: cv.rule && cv.rule.dist_m ? "stored default: the scenario's success distance, basis reported" : "stored default, basis guess", hard: null };
 }
 // the hand-gap series of one viewer: values per frame in cm, which wrist pair defines the gap at each frame, and the interaction window [from, to) of that run
 function gapSeries(tl) {
@@ -118,7 +118,7 @@ function flagsOf(r) {
   const w = runWin(run), frames = Array.from({ length: Math.max(0, Math.min(w.to, vals.length) - w.from) }, (_, k) => w.from + k), lim = gapLimit(cv, typeById(r.tiles[r.from - 1].type));
   const score = r.replay === "hand_gap" ? (f) => vals[f] : (f) => Math.abs(vals[f] - cv.human_scaled.values[f]);
   const worst = frames.reduce((b, f) => (b === null || score(f) > score(b) ? f : b), null), best = frames.reduce((b, f) => (b === null || score(f) < score(b) ? f : b), null);   // best = the smallest value in the window
-  return { flags: r.replay === "hand_gap" ? frames.filter((f) => vals[f] > lim.cm) : [], worst, best, note: r.replay === "hand_gap" ? "Flagged: " + flagText(lim) + "." : "Worst: the robot's hand gap differs most from the scaled human's. Best: it differs least." };
+  return { lim, flags: r.replay === "hand_gap" ? frames.filter((f) => vals[f] > lim.cm) : [], worst, best, note: r.replay === "hand_gap" ? "Flagged: " + flagText(lim) + "." : "Worst: the robot's hand gap differs most from the scaled human's. Best: it differs least." };
 }
 
 // Every chosen metric (a passing target that has a hard limit) that FAILS on a shown robot run: {i, tl, name, value, unit, frame (null for a whole-clip metric), limit}.

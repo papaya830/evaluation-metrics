@@ -34,6 +34,7 @@ from .adapters import fk
 from .adapters.common import AdapterError
 from .adapters.ib import model_bundle_sha256, read_reference, sha256_file
 from .adapters.ib_outcome import check_identity, read_identity, read_outcome
+from . import thresholds as TH
 from .keypoints import AWD_ROLES, hand_point, human_keypoints, robot_keypoints
 from .metrics import physics as P
 from .metrics.interaction import awd
@@ -368,6 +369,17 @@ def contact_block(out, fall) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------------------------- block
+def physics_thresholds() -> dict:
+    """The thresholds of the physics numbers with their basis and origin: fall rules A (and its torso-force rule B) and C, and the large-angle line.
+    They are code constants today (not changeable by the user), so every origin is the shipped default."""
+    return {"fall.rule_a.pelvis_z_m": TH.global_entry("fall.rule_a.pelvis_z_m", FALL_Z_M),
+            "fall.rule_a.min_duration_s": TH.global_entry("fall.rule_a.min_duration_s", FALL_MIN_S),
+            "fall.rule_a.torso_force_n": TH.global_entry("fall.rule_a.torso_force_n", TORSO_FORCE_N),
+            "fall.rule_c.height_error_m": TH.global_entry("fall.rule_c.height_error_m", P.FALL_Z_M),
+            "fall.rule_c.rotation_error_rad": TH.global_entry("fall.rule_c.rotation_error_rad", P.FALL_ROT_RAD),
+            "large_angle.threshold_rad": TH.global_entry("large_angle.threshold_rad", P.LARGE_ANGLE_RAD)}
+
+
 def physics_block(ref_clip, run_dir, model_xml, cfg, scn, kin_result) -> dict:
     sim, out, info = physics_clip(ref_clip, run_dir, model_xml, cfg)
     ref_obs = info["reference_observed"]
@@ -386,6 +398,7 @@ def physics_block(ref_clip, run_dir, model_xml, cfg, scn, kin_result) -> dict:
                    "max_sample_time_error_ms": info["max_sample_time_error_ms"],
                    "smplx_stand_in": ref_prov["smplx_stand_in"], "root_pinned": False},
         "fall": fall,
+        "thresholds": physics_thresholds(),
         "interaction": interaction_block(ref_obs, sim, fall, kin_result, scn, cfg, ratio, n_total=ref_clip.n_frames),
         "tracking": tracking_block(ref_obs, sim, fall, cfg),
         "contact_force": contact_block(out, fall),

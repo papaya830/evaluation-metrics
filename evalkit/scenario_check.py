@@ -67,7 +67,7 @@ def format_check(r: dict) -> str:
          f"  clip file {r['npz']}: {r['n_frames']} frames at {r['fps']:.2f} fps",
          f"  params: {r['params']}"]
     if not r["tuned"]:
-        L.append("  WARNING: untuned stub scenario, every threshold is a placeholder")
+        L.append(f"  WARNING: untuned: no threshold of this scenario is calibrated ({r['params'].get('basis_summary', 'basis not recorded')})")
     if "sanity_human" in r:
         s = r["sanity_human"]
         L.append(f"  trigger: {r['trigger']}")

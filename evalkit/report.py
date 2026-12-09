@@ -13,7 +13,8 @@ from pathlib import Path
 import numpy as np
 
 from .cli_util import to_jsonable
-from .metric_tags import origin_for_key, result_origins, result_tags, tag_for_key, tags_str
+from .metric_tags import _record, origin_for_key, result_origins, result_tags, tag_for_key, tags_str
+from .thresholds import describe_for_metric
 from .observations import observation_lines
 from .runner import estimate_clip_height_ratio, run_clip, variant_label
 
@@ -593,7 +594,8 @@ def flat_scalars(node, prefix=""):
 
 
 CSV_COLUMNS = ["clip_id", "variant", "variant_note", "source_file", "method", "source", "root_pinned", "robot", "scenario", "keypoint_profile",
-               "profile_role", "height_ratio", "scope", "metric", "value", "unit", "tags", "origin", "verified"]
+               "profile_role", "height_ratio", "scope", "metric", "value", "unit", "tags", "origin", "verified",
+               "threshold", "threshold_basis", "threshold_origin"]
 
 
 def csv_rows(runs, primary: str = PRIMARY_PROFILE) -> list:
@@ -607,7 +609,10 @@ def csv_rows(runs, primary: str = PRIMARY_PROFILE) -> list:
                 "height_ratio": m["height_ratio_robot_over_human"]}
         for scope in ("whole_clip", "in_window", "window_sensitivity", "hug_diagnostics", "hand_gap_definitions", "observations"):
             for path, val in flat_scalars(r.result.get(scope) or {}):
+                rec = _record(scope, path)
+                th, tb, to = describe_for_metric(rec["key"], m.get("thresholds")) if rec else ("", "", "")      # the thresholds this value depends on, their basis and origin
                 rows.append({**base, "scope": scope, "metric": path, "value": val, "unit": unit_of(path),
+                             "threshold": th, "threshold_basis": tb, "threshold_origin": to,
                              "tags": tags_str(tag_for_key(scope, path)),
                              "origin": (origin_for_key(scope, path) or {}).get("origin", ""),
                              "verified": "" if origin_for_key(scope, path) is None else str(origin_for_key(scope, path)["verified"]).lower()})

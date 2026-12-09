@@ -116,6 +116,6 @@ function curveCard(t, lim, mode) {
   return h("div", { class: "wcard" }, h("h3", { text: far ? "Difference from the human's hand gap per frame (cm)" : "Hand gap per frame (cm)" }), legend, svg,
     DEMO && DEMO.viewer3d && DEMO.viewer3d.label ? h("div", { class: "legend", style: "color:#b3261e", text: DEMO.viewer3d.label + "." }) : null,
     sc.fitted ? h("div", { class: "legend", text: "The vertical axis fits the interaction window (frames " + sc.win[0] + " to " + (sc.win[1] - 1) + "); the curve above it, where the people are far apart, is cut off." }) : null,
-    !far && r.min_frames && !(lim && lim.src === "your passing target") ? h("div", { class: "legend", text: "Stored success rule: under " + fmt(r.dist_m * 100) + " cm for at least " + r.min_frames + " consecutive window frames." }) : null,
+    !far && r.min_frames && !(lim && lim.src === "your passing target") ? h("div", { class: "legend" }, "Stored success rule: under " + fmt(r.dist_m * 100) + " cm for at least " + r.min_frames + " consecutive window frames. ", basisChips(tableThr(t, "success.dist_m"))) : null,
     h("div", { class: "legend", text: "Robot and human frames are aligned by an assumption (frame 0)." }));
 }

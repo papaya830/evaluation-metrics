@@ -67,6 +67,16 @@ function suggestCm(t) {
   const fps = t.curves.fps, vals = t.curves.human_raw.slice(Math.round(w.start_s * fps), Math.round(w.end_s * fps));
   return vals.length ? Math.ceil(Math.max(...vals)) : null;
 }
+// The chip beside a threshold this page edits: a value you changed is a stated guess of yours (the file records that this page wrote it); otherwise what the
+// report recorded for it (basis and origin), or "basis not recorded".
+function thrChip(d, t, key, live) {
+  const box = h("div", { class: "small" });
+  live.add(() => {
+    const mine = d.basis && d.basis[key] && d.provenance && d.provenance.created_by === "rules_page", rec = tableThr(t, key);
+    box.replaceChildren(mine ? basisChips({ basis: d.basis[key].basis, basis_source: d.basis[key].source, origin: { kind: "user", from: "Rules page" } }) : basisChips(rec));
+  });
+  return box;
+}
 function stepWhen(ty, r, t, live) {
   if (noContact(r)) return notApplicable(2, "When the interaction is happening");
   const d = r.doc, pairs = d.contact_pairs, fps = (t && t.header.fps) || CONFIG.fps, roles = DATA.library.roles;
@@ -87,17 +97,18 @@ function stepWhen(ty, r, t, live) {
       pairs.length > 1 ? h("button", { "aria-label": "Remove pair " + (i + 1), onclick: () => { pairs.splice(i, 1); render(); } }, "Remove") : null)),
     h("div", { class: "btns" }, h("button", { onclick: () => { pairs.push({ a: "right_wrist", b: "right_wrist", symmetric: true }); render(); } }, "Add another pair")),
     h("p", { class: "sq", text: "How close do they have to get?" }),
-    slider("How close", 1, 60, Math.round(d.trigger.tau_m * 100), (v) => v + " cm", (v) => { d.trigger.tau_m = v / 100; }, live),
-    h("div", { class: "btns" }, h("button", { disabled: cm === null, title: cm === null ? "needs the exported gap curve of this clip (tools/export_gap_curves.py)" : null,
-      onclick: () => { d.trigger.tau_m = cm / 100; render(); } }, "Suggest from the human clip"),
-      cm === null ? null : h("span", { class: "small muted", text: "Sets " + cm + " cm: the largest gap between the human wrists inside the window. GUESS: this rule is not confirmed." })),
+    slider("How close", 1, 60, Math.round(d.trigger.tau_m * 100), (v) => v + " cm", (v) => { d.trigger.tau_m = v / 100; markUser(d, ["trigger.tau_m"]); }, live), thrChip(d, t, "trigger.tau_m", live),
+    h("div", { class: "btns" }, h("button", { disabled: cm === null, "aria-pressed": String(!!r.showObs), title: cm === null ? "needs the exported gap curve of this clip (tools/export_gap_curves.py)" : "shows a number; changes nothing",
+      onclick: () => { r.showObs = !r.showObs; render(); } }, "Show the human's largest gap"),
+      r.showObs && cm !== null ? h("span", { class: "small muted" }, "Observed on the human clip: the largest gap between the human wrists inside the window is " + cm + " cm. Nothing was changed; it is a measurement, not a recommended value. ",
+        st_chip("observed", "observed", "measured on the human clip loaded here")) : null),
     h("p", { class: "sq", text: "How long must they stay that close before it counts?" }),
-    slider("How long", 1, 90, d.trigger.k_frames, (v) => (v / fps).toFixed(2) + " s (" + v + " frames)", (v) => { d.trigger.k_frames = v; }, live),
+    slider("How long", 1, 90, d.trigger.k_frames, (v) => (v / fps).toFixed(2) + " s (" + v + " frames)", (v) => { d.trigger.k_frames = v; markUser(d, ["trigger.k_frames"]); }, live), thrChip(d, t, "trigger.k_frames", live),
     h("p", { class: "sq", text: "How forgiving should the end be?" }),
-    slider("Leniency at the end", 0, 2, len, (v) => CONFIG.leniencyNames[v] + " (" + CONFIG.leniencyCm[v] + " cm of slack)", (v) => { d.trigger.margin_m = CONFIG.leniencyCm[v] / 100; }, live),
+    slider("Leniency at the end", 0, 2, len, (v) => CONFIG.leniencyNames[v] + " (" + CONFIG.leniencyCm[v] + " cm of slack)", (v) => { d.trigger.margin_m = CONFIG.leniencyCm[v] / 100; markUser(d, ["trigger.margin_m"]); }, live), thrChip(d, t, "trigger.margin_m", live),
     h("p", { class: "small muted", text: "Strict ends the moment the hands part. Lenient lets them drift a little first. GUESS: only 5 cm matches the shipped scenarios; 0 and 10 cm are placeholders." }),
     h("p", { class: "sq", text: "Ignore the edges of the window" }),
-    slider("Trim", 0, 40, Math.round(d.phases.hold_trim_frac * 100), (v) => v + "%", (v) => { d.phases.hold_trim_frac = v / 100; }, live),
+    slider("Trim", 0, 40, Math.round(d.phases.hold_trim_frac * 100), (v) => v + "%", (v) => { d.phases.hold_trim_frac = v / 100; markUser(d, ["phases.hold_trim_frac"]); }, live), thrChip(d, t, "phases.hold_trim_frac", live),
     h("p", { class: "small muted", text: "Skips the first and last part of the window so the scored part is the steady middle." }), win);
 }
 
@@ -107,7 +118,7 @@ function stepHolds(ty, r, t, live) {
   const d = r.doc, s = d.success, fps = (t && t.header.fps) || CONFIG.fps, W = t ? t.header.windows.reduce((a, w) => a + w.frames, 0) : 0;
   if (s.type === "none") return card(3, "How long it holds", "This type has no success task, and this page cannot add one yet.");
   // the scenario format keeps one success rule: a distance held for a number of frames in a row. Editing turns the type's rule into that one.
-  const edit = (patch) => { const keep = { dist_m: s.dist_m, min_frames: s.min_frames }; for (const k of Object.keys(s)) delete s[k]; Object.assign(s, { type: "distance_duration", pairs: "any", agents: "any", ...keep, ...patch }); };
+  const edit = (patch) => { const keep = { dist_m: s.dist_m, min_frames: s.min_frames }; for (const k of Object.keys(s)) delete s[k]; Object.assign(s, { type: "distance_duration", pairs: "any", agents: "any", ...keep, ...patch }); markUser(d, Object.keys(s).filter((k) => k !== "type").map((k) => "success." + k), ["success.max_std_m", "success.wrists", "success.std_of"]); };
   const secs = h("span", { class: "small muted" }), frames = h("span", { class: "small muted" });
   live.add(() => { secs.textContent = s.min_frames + " frames is about " + (s.min_frames / fps).toFixed(2) + " s"; frames.textContent = W ? "about " + sharedFrames(r.share, W) + " of " + W + " frames, not counted in a row (rounded up)" : ""; });
   return card(3, "How long it holds", "What counts as the interaction succeeding on the robots, inside the window.",
@@ -115,8 +126,8 @@ function stepHolds(ty, r, t, live) {
     r.how === "share" ? h("div", {}, st_chip("notmet", "not saved yet"), slider("Share of window", 1, 100, r.share, (v) => v + "%", (v) => { r.share = v; }, live), frames,
       h("p", { class: "small muted", text: "The scenario format has no share-of-window field yet, so this choice is not written to the file. evalkit would need a success.share_of_window value and the check that uses it." })) : null,
     h("div", { class: "fld" }, h("label", { text: "Frames in a row" }), DEMO ? framesChoice(s, edit, live) : null, h("input", { hidden: !!DEMO, type: "number", min: 1, step: 1, value: s.min_frames, "aria-label": "Frames in a row",
-      oninput: (e) => { const v = Number(e.target.value); if (Number.isInteger(v) && v >= 1) { edit({ min_frames: v }); live(); } } }), secs),
+      oninput: (e) => { const v = Number(e.target.value); if (Number.isInteger(v) && v >= 1) { edit({ min_frames: v }); live(); } } }), secs), thrChip(d, t, "success.min_frames", live),
     h("p", { class: "sq", text: "How close must the hands stay?" }),
-    slider("Success distance", 1, 100, Math.round(s.dist_m * 100), (v) => v + " cm", (v) => { edit({ dist_m: v / 100 }); }, live),
+    slider("Success distance", 1, 100, Math.round(s.dist_m * 100), (v) => v + " cm", (v) => { edit({ dist_m: v / 100 }); }, live), thrChip(d, t, "success.dist_m", live),
     s.type === "distance_duration" ? null : h("p", { class: "small muted", text: "Changing these turns this type's success rule into a distance held for a number of frames, the rule this page writes." }));
 }

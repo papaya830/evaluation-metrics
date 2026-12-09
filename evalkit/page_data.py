@@ -9,6 +9,7 @@ from pathlib import Path
 import yaml
 
 from . import summary as S
+from . import thresholds as TH
 
 SUCCESS_VARIANTS = ("distance_std", "distance_duration", "box_surface")    # same precedence as selection.headline("task_success")
 TRIGGER_KEYS = ("tau_m", "k_frames", "k_end_frames", "margin_m", "hysteresis", "hold_trim_frac", "contact_pairs", "success")
@@ -45,6 +46,9 @@ def report_fields(records, tables) -> None:
             trig = {k: sc[k] for k in TRIGGER_KEYS if k in sc}
             if trig:
                 t["trigger"] = trig
+            th = (runs[0]["result"].get("meta") or {}).get("thresholds")
+            if th:
+                t["thresholds"] = th                                     # basis and origin of every threshold the report used (evalkit.thresholds)
             chk = runs[0]["result"].get("checks")
             if isinstance(chk, dict):
                 t["checks"] = chk
@@ -59,4 +63,4 @@ def page_data(report_paths) -> dict:
     report_fields(records, tables)
     for t in tables:
         del t["profile"]
-    return {"tables": tables, "labels": web_labels()}
+    return {"tables": tables, "labels": web_labels(), "threshold_map": {k: list(v) for k, v in TH.METRIC_THRESHOLDS.items()}}

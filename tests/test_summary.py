@@ -47,8 +47,8 @@ def test_header_and_success_rows(report):
     assert "2.27 to 4.67 s (72 frames)   hold 2.73 to 4.20 s   cut off by clip end" in t
     assert t.count("untuned stub") == 1                       # reused warning text, shown once
     lines = t.splitlines()
-    row = next(l for l in lines if l.strip().startswith("built-in v1 rule (guessed thresholds)"))
-    assert row.split()[-2:] == ["miss", "pass"] and "success task" not in t
+    row = next(l for l in lines if l.strip().startswith("built-in rule (basis not recorded)"))      # this fixture's report records no basis
+    assert row.split()[-2:] == ["no", "yes"] and "success task" not in t
     assert lines.index(next(l for l in lines if l.startswith("Built-in rule"))) > lines.index(next(l for l in lines if l.startswith("Motion quality")))   # own heading, last, not the headline
     assert max(len(l) for l in t.splitlines()) <= S.WIDTH
 

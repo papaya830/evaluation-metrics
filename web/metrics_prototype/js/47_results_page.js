@@ -23,14 +23,15 @@ const orNull = (v) => (v === undefined ? null : v);
 function physicsRows(x) {
   const b = x.phys, run = runMeta(x), f = b.fall, it = b.interaction, g = it.hand_gap_cm, tr = b.tracking, cf = b.contact_force, je = cf.joint_effort || {}, cov = b.source.coverage || {};
   const gp = "measured at the " + (g.measurement_point || "point not recorded");   // where the robot's hand gap is measured, from the run's own report (kept in the note: the metric names are the CSV's keys)
-  const r = (metric, unit, value, note) => ({ run, metric, unit, value: orNull(value), note: note || "" });
+  const th = (...keys) => { const T = b.thresholds || {}, ks = keys.filter((k) => k in T); return b.thresholds ? [ks.map((k) => k + "=" + thrValue(T[k])).join("; "), ks.map((k) => T[k].basis).join("; "), ks.map((k) => T[k].origin.kind).join("; ")] : ["not recorded", "not recorded", "not recorded"]; };
+  const r = (metric, unit, value, note, thr) => ({ run, metric, unit, value: orNull(value), note: note || "", thr });   // thr: [thresholds, basis, origin] texts for the rows a threshold decides
   const nAfter = orNull(tr.frames_after_first_fall), afterAll = nAfter ? "includes " + nAfter + " frames at or after the first fall" : "";
   const bff = tr.before_first_fall, effort = je.status === "available";
   const effortWhy = effort ? "" : "not available: " + (je.reason || "the outcome holds no effort measurement");
   return [
     r("Frames with physics data", "frames", orNull(b.source.frames_observed) === null ? b.source.kept_frames : b.source.frames_observed, cov.note || "every frame of the clip"),
-    r("First fall (either robot)", "s", f.first_fall_time_s, f.first_fall_time_s === null ? "no fall by rule A" : "frame " + f.first_fall_frame + "; rule: " + f.robot1.rule),
-    ...["robot1", "robot2"].map((k, i) => r("Robot " + (i + 1) + " falls at", "s", f[k].time_s, f[k].fell ? "" : "never (rule A)")),
+    r("First fall (either robot)", "s", f.first_fall_time_s, f.first_fall_time_s === null ? "no fall by rule A" : "frame " + f.first_fall_frame + "; rule: " + f.robot1.rule, th("fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s")),
+    ...["robot1", "robot2"].map((k, i) => r("Robot " + (i + 1) + " falls at", "s", f[k].time_s, f[k].fell ? "" : "never (rule A)", th("fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s"))),
     r("Hand gap, window mean, physics output", "cm", g.physics_window_mean, [g.mark, g.not_observed_mark, gp].filter(Boolean).join("; ")),
     r("Hand gap, window mean before the first fall, physics output", "cm", g.physics_window_mean_before_fall, gp),
     r("Hand gap, window mean after the first fall, physics output", "cm", g.physics_window_mean_after_fall, [g.physics_window_mean_after_fall === null ? "" : "measured after a fall", gp].filter(Boolean).join("; ")),
@@ -87,6 +88,7 @@ function pngOf(p, runs) {   // an image of one chart: title above, the runs belo
 function exportModel(m) {
   const sel = m.ex.filter((x) => !rs().off[x.i]), kin = sel.filter((x) => !x.phys), phys = sel.filter((x) => x.phys), runs = kin.map(runMeta), s = summary(vw(), m.on);
   const rows = kin.length ? s.groups.flatMap((g) => g.rows.map((row) => ({ group: g.title, metric: displayName(row), unit: unitText(row), line: s.lineText(row),
+    thr: describeThresholds(row.key, kin[0] && kin[0].run && kin[0].run.t.thresholds, DATA.threshold_map),       // thresholds this metric depends on, their basis and origin (from the report)
     cells: kin.map((x) => { const c = s.cell(x, row); return { value: c.n, status: c.chip[1] }; }) }))) : [];
   return { sel, kin, phys, runs, rows, s, physRuns: phys.map(runMeta), physRows: phys.flatMap(physicsRows) };
 }
@@ -95,7 +97,7 @@ const previewOf = (em) => (em.kin.length ? csvOf(em) : em.phys.length ? physicsC
 function flaggedOf(em, m) {
   const v = vw();
   return em.kin.flatMap((x) => { const f = flagsOf({ ...v, from: x.i + 1, replay: "hand_gap" }), c = x.run && x.run.t.curves && x.run.t.curves.candidates[x.run.t.columns[x.run.col]], fps = x.run && runWin(x.run).fps;   // each run at its own frame rate
-    return f.flags.map((fr) => ({ run: runMeta(x), metric: "Hand gap", frame: fr, time_s: (fr / fps).toFixed(3), value: c.values[fr] })); });
+    return f.flags.map((fr) => ({ run: runMeta(x), metric: "Hand gap", frame: fr, time_s: (fr / fps).toFixed(3), value: c.values[fr], threshold_cm: f.lim && f.lim.cm, threshold_source: f.lim && f.lim.src })); });
 }
 async function exportFiles(m) {
   const em = exportModel(m), inc = rs().inc, ty = m.ety, files = [];
@@ -156,6 +158,17 @@ function viewerCard(tl, i) {
 }
 // Your passing targets, one row per target and one cell per robot viewer: the state as colour AND text, the value, the target, the hard limit if set, and for a per-frame metric the worst frame
 // with a button that opens the Viewer at that frame. A summary line above counts the states per viewer.
+// Every threshold the shown report used, with its value, basis (guess / reported / observed / calibrated), source and origin (shipped default or your value). From the report's
+// meta.thresholds; a physics run adds the fall rules from its own block. An older report that recorded none says so.
+function thresholdsCard(t, physBlk) {
+  const rows = [], add = (key, e) => rows.push(h("tr", {}, h("td", { text: e.name || key, title: key }), h("td", { class: "mono", text: thrValue(e) }), h("td", {}, basisChips(e)), h("td", { class: "small muted", text: e.basis_source + " · " + originText(e.origin) })));
+  Object.entries((t && t.thresholds) || {}).forEach(([k, e]) => add(k, e));
+  Object.entries((physBlk && physBlk.thresholds) || {}).forEach(([k, e]) => add(k, e));
+  return h("div", { class: "wcard" }, h("h3", { text: "Thresholds used" }),
+    h("p", { class: "small muted", text: "What each number rests on: guess = picked by us, reported = taken from a source named here (not re-checked), observed = measured on data in hand, calibrated = tuned on clips marked good or bad. Default = read from a shipped file; your value = set by you." }),
+    rows.length ? h("table", { class: "rtab" }, h("thead", {}, h("tr", {}, ["Threshold", "Value", "Basis and origin", "Source"].map((x) => h("th", { text: x })))), h("tbody", {}, rows))
+      : h("p", { class: "small" }, basisChips(null), " This report records no basis for its thresholds."));
+}
 function targetsCard(ty, robots) {
   const doc = linesDoc(ty), live = robots.filter((x) => x.run);
   if (!doc.rules.length || !live.length) return null;
@@ -195,6 +208,7 @@ function renderResults() {
     r.open ? (ety ? exportPanel(m) : h("p", { class: "small", role: "status", text: "Nothing to export: no viewer shows a run with results." })) : null,
     h("h2", { text: "What each viewer is showing" }), h("div", { class: "vgrid" }, shownTiles(vw()).map((tl, i) => (tl.kind ? viewerCard(tl, i) : null)).filter(Boolean)),
     ty ? targetsCard(ty, robots) : null,
+    thresholdsCard(first && first.run && first.run.t, (ex.find((x) => x.phys) || {}).phys),
     ty ? h("div", { class: "rlayout" }, h("div", { class: "wcard" }, h("h3", { text: "Metrics" }), h("p", { class: "small muted", text: on.filter((s) => all.some((x) => x.scope === s)).length + " of " + all.length + " ticked" }),
       CONFIG.bank.groups.filter(([gid]) => gid !== "physical").flatMap(([gid, title]) => [h("p", { class: "glabel", text: title }), ...all.filter((x) => x.group === gid).map((x) => h("label", { class: "xo" },
         h("input", { type: "checkbox", "aria-label": keyName(x.key), checked: on.includes(x.scope), onchange: (e) => set(x.scope, e.target.checked) }), " " + keyName(x.key)))])), h("div", { class: "wcard" }, CONFIG.bank.groups.flatMap(group)))

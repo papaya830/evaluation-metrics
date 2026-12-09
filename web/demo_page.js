@@ -103,6 +103,8 @@ const effortText = (je) => (!je ? "not reported" : je.status === "available" ? "
 // where the robot's hand gap is measured ("wrist origin", "palm point", ...), from the run's own report; "point not recorded" for an older report
 const gapPoint = (g) => (g && g.measurement_point) || "point not recorded";
 const gapPoints = (blocks) => { const s = [...new Set(blocks.map((b) => gapPoint(b.interaction.hand_gap_cm)))]; return s.length === 1 ? s[0] : "mixed: " + s.join(" / "); };
+// the thresholds behind a block's numbers, each with its basis and origin chips (the block's own `thresholds`; "basis not recorded" for an older block)
+const thrLine = (b, keys) => h("p", { class: "small" }, "Thresholds: ", ...keys.flatMap((k) => [k.replace(/^fall\./, "") + " " + (b.thresholds && b.thresholds[k] ? thrValue(b.thresholds[k]) : "?") + " ", basisChips(b.thresholds && b.thresholds[k]), "  "]));
 function physicsCard(tl) {
   const b = physBlock(tl), s = b.source, f = b.fall, tr = b.tracking, cf = b.contact_force, g = b.interaction.hand_gap_cm, ft = f.first_fall_time_s, ff = f.first_fall_frame;
   const cov = s.coverage || {};
@@ -114,7 +116,7 @@ function physicsCard(tl) {
     h("p", { class: "small", style: "color:#b3261e", text: humanOf(tl, DEMO.viewer3d && DEMO.viewer3d.label) }),
     line("Run " + s.run_id + " · " + s.status + " · retargeter " + s.retargeter + " · controller " + s.controller + " " + JSON.stringify(s.controller_settings) + " · " + s.ticks + " ticks of " + (s.timestep_ns / 1e6) + " ms · root not pinned · reference " + s.reference_sha256.slice(0, 12) + " · outcome " + s.database_sha256.slice(0, 12)),
     cov.note ? h("p", { class: "small", style: "color:#b3261e;font-weight:600", text: cov.note }) : null,
-    sec("Fall"), line("Robot 1 " + fell("robot1") + "; robot 2 " + fell("robot2") + ". First fall: " + (ft === null ? "none" : fmt(ft) + " s = frame " + ff + " of " + s.kept_frames) + ". Rule: " + f.robot1.rule),
+    sec("Fall"), thrLine(b, ["fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s", "fall.rule_a.torso_force_n", "fall.rule_c.height_error_m", "fall.rule_c.rotation_error_rad"]), line("Robot 1 " + fell("robot1") + "; robot 2 " + fell("robot2") + ". First fall: " + (ft === null ? "none" : fmt(ft) + " s = frame " + ff + " of " + s.kept_frames) + ". Rule: " + f.robot1.rule),
     line("Pelvis height of robot 1 at 0, 0.1 … 1.0 s (m): " + Object.values(f.robot1.pelvis_m_first_second).map(numNA).join(" ") + " · robot 2: " + Object.values(f.robot2.pelvis_m_first_second).map(numNA).join(" ")),
     sec("Interaction metric beside the fall time"),
     line("Hand gap, window mean (cm), robot measured at the " + gapPoint(g) + ": kinematic reference " +numNA(g.kinematic_reference_window_mean) + " · physics output " + numNA(g.physics_window_mean) + " · before the fall " + numNA(g.physics_window_mean_before_fall) + " · after the fall " + numNA(g.physics_window_mean_after_fall)),
@@ -183,7 +185,7 @@ function framesChoice(s, edit, live) {
 }
 
 // ---- step 6: the ready list of pass/fail lines ---------------------------------------------------------------------------------------
-const LEVELS = [["off", "Off"], ["strict", "Strict"], ["medium", "Medium"], ["lenient", "Lenient"]];
+const LEVELS = [["off", "Off"], ["strict", "Example: strict"], ["medium", "Example: medium"], ["lenient", "Example: lenient"]];
 function stepLinesDemo(ty, r, t, live) {
   const tab = rlTable(ty, r), choices = lineChoices(ty, r), doc = linesDoc(ty), obs = suggestCm(tab);
   const levelOf = (L) => {
@@ -221,7 +223,7 @@ function stepLinesDemo(ty, r, t, live) {
         levels.map(([k, txt]) => h("button", { "aria-pressed": String(cur === k), disabled: !on, title: on ? null : "tick this metric in step 4 first", onclick: () => set(L, k) },
           txt + (k === "off" ? "" : " (" + (k === "observed" ? obs : L[k]) + " " + L.unit + ")")))),
       x ? h("p", { class: "small" }, tab ? ruleSentence(tab, x) : x.metric, " ", sourceTag(x.value.source)) : h("p", { class: "small muted", text: "No line: still measured and shown, without a verdict." }),
-      L.limit_cm ? h("div", { class: "fld" }, h("label", { text: "Hard limit (automatic fail)" }),
+      L.limit_cm ? h("div", { class: "fld" }, h("label", { text: "Hard limit (automatic fail), optional: example values" }),
         h("select", { "aria-label": "Hard limit for " + L.metric, disabled: !x, title: x ? null : "choose a line first", onchange: (e) => setLimit(L, e.target.value) },
           h("option", { value: "", selected: !(x && x.hard_limit) }, "No limit"),
           L.limit_cm.map((v) => { const ok = x && (L.must_be === "at_most" ? v >= x.value.value : v <= x.value.value); return h("option", { value: v, selected: !!(x && x.hard_limit && x.hard_limit.value === v), disabled: !ok, title: ok ? null : "must be past the target" }, v + " " + L.unit + (ok ? "" : " (not past the target)")); })),
@@ -229,14 +231,14 @@ function stepLinesDemo(ty, r, t, live) {
         h("span", { class: "small muted", text: "Past this value the clip fails, whatever the rest looks like." })) : null);
   };
   return card(6, "Your pass/fail lines", "A pass/fail line turns a measured number into \"met\" or \"not met\". You decide which lines are on and how strict each one is. The tool never decides for you.",
-    h("p", { class: "small muted", text: "Not recommendations. Strict, medium and lenient are GUESS values from configs/demo.yaml; \"observed\" is measured on the human clip." }),
+    h("p", { class: "small muted" }, "Example values, not recommendations: strict, medium and lenient ship with the tool (configs/demo.yaml) with the basis ", st_chip("guess", "guess", "a starting value we picked; not checked against anything"), "; \"observed\" is measured on the human clip. The hard-limit choices are examples too."),
     tab ? DEMO.lines[ty.id].map(row) : h("p", { class: "small muted", text: "No report for this type is loaded in the page, so a line cannot be checked yet." }),
     r.errs && r.errs.length ? h("ul", { class: "errs", role: "alert" }, r.errs.map((e) => h("li", { text: e }))) : null,
     r.note ? h("p", { class: "small", role: "status", text: r.note }) : null,
     h("p", { class: "glabel", text: "Where a number comes from" }),
     [["guess", "A starting value we picked. Not checked against anything."], ["reported", "A value taken from a paper or dataset, with the source named."],
      ["observed", "Measured on the human mocap clip, for example the largest hand gap a person showed."], ["calibrated", "Tuned using clips you marked as good or bad."]]
-      .map(([k, txt]) => h("div", { class: "fld" }, st_chip(k === "guess" ? "guess" : "todo", k), h("span", { class: "small", text: txt }))));
+      .map(([k, txt]) => h("div", { class: "fld" }, st_chip(k, k), h("span", { class: "small", text: txt }))));
 }
 
 // Demo build only (tools/build_demo.py appends this to demo.js, after window.EM_DEMO): narrows the menus to configs/demo.yaml and adds the footer label.

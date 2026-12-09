@@ -28,9 +28,33 @@ function fmt(v) {
   const a = Math.abs(v);
   return a >= 1e5 || a < 1e-3 ? v.toPrecision(3) : String(Number(v.toPrecision(3)));
 }
-const dirText = (r) => (r.better === "lower" || r.better === "higher" ? r.better + " is better" : "");
+const dirText = (r) => (r.better === "lower" || r.better === "higher" ? "registry convention: " + r.better + " reads as closer to the human; your line decides" : "");
 const unitText = (r) => (r.unit && r.unit !== "bool" ? r.unit : "");
 const isNum = (c) => c.status === "ok" && typeof c.value === "number";
+
+// ---- thresholds: the basis and the origin the report recorded for each threshold (meta.thresholds, attached to the table as table.thresholds by evalkit/page_data.py) ----
+// A value is shown the way evalkit.thresholds.format_value writes it (30.0 -> "30"); the metric -> thresholds table is DATA.threshold_map, the one in evalkit.thresholds.
+const fmtThr = (v) => (Array.isArray(v) ? "[" + v.map(fmtThr).join(", ") + "]" : typeof v === "number" && Number.isInteger(v) ? String(v) : String(v));
+const thrValue = (e) => fmtThr(e.value) + (e.unit ? " " + e.unit : "");
+const originText = (o) => (!o ? "origin not recorded"
+  : o.kind === "default" ? "shipped default: " + o.file + " (sha256 " + String(o.sha256).slice(0, 12) + ")"
+  : "user value: " + o.from + (o.file ? " (" + o.file + ")" : "") + (o.equals_shipped_default === true ? "; equals the shipped default" : ""));
+function thresholdKeysFor(metricKey, thresholds, map) {
+  const out = [];
+  for (const k of (map || {})[metricKey] || []) {
+    if (k === "window") out.push("trigger.tau_m", "trigger.k_frames", "trigger.margin_m");
+    else if (k === "success.*") out.push(...Object.keys(thresholds).filter((x) => x.startsWith("success.")));
+    else out.push(k);
+  }
+  return out.filter((k) => thresholds && k in thresholds);
+}
+// [threshold, basis, origin] texts for one metric, item by item, as the CSV exports write them (same as evalkit.thresholds.describe_for_metric)
+function describeThresholds(metricKey, thresholds, map) {
+  if (!(metricKey in (map || {}))) return ["", "", ""];
+  if (!thresholds) return ["not recorded", "not recorded", "not recorded"];
+  const ks = thresholdKeysFor(metricKey, thresholds, map);
+  return [ks.map((k) => k + "=" + thrValue(thresholds[k])).join("; "), ks.map((k) => thresholds[k].basis).join("; "), ks.map((k) => thresholds[k].origin.kind).join("; ")];
+}
 // One chart panel per metric: bars scaled from zero to the larger value in THIS panel only.
 function panelOf(t, r, sel, dup) {
   const vmax = Math.max(0, ...r.cells.filter(isNum).map((c) => Math.abs(c.value)));
@@ -57,5 +81,5 @@ function phaseAt(t, wins) {
 }
 const sharedFrames = (share, W) => Math.floor((share * W + 99) / 100);   // rounded UP: "at least" the share
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { panelOf, phaseAt, fmt, HEADLINE, CONFIG, sharedFrames };
+  module.exports = { panelOf, phaseAt, fmt, HEADLINE, CONFIG, sharedFrames, describeThresholds, thrValue, originText };
 }
