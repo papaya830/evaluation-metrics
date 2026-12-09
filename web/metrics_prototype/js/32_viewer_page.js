@@ -212,7 +212,7 @@ function vsync() {   // update the moving parts without redrawing, so the slider
 function vtick(ts) {
   const r = vw(); if (!r.play) return;
   const g = ui.v.g, fl = flagsOf(r).flags;
-  r.frame += ((ts - last) / 1000) * g.fps * r.speed; last = ts;
+  r.frame = Math.max(0, r.frame + (Math.max(0, ts - last) / 1000) * g.fps * r.speed); last = Math.max(last, ts);   // Play stamps `last` with performance.now() inside a frame that started earlier, so the first ts can be older than last: never step back, never go below frame 0
   if (r.only && fl.length) { if (!fl.includes(Math.floor(r.frame))) { const nx = fl.find((f) => f > r.frame); if (nx !== undefined) r.frame = nx; else if (r.loop) r.frame = fl[0]; else { r.frame = fl[fl.length - 1]; r.play = false; } } }
   else if (r.frame >= g.n - 1) { if (r.loop) r.frame = 0; else { r.frame = g.n - 1; r.play = false; } }
   vsync();
