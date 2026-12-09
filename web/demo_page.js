@@ -105,6 +105,10 @@ const gapPoint = (g) => (g && g.measurement_point) || "point not recorded";
 const gapPoints = (blocks) => { const s = [...new Set(blocks.map((b) => gapPoint(b.interaction.hand_gap_cm)))]; return s.length === 1 ? s[0] : "mixed: " + s.join(" / "); };
 // the thresholds behind a block's numbers, each with its basis and origin chips (the block's own `thresholds`; "basis not recorded" for an older block)
 const thrLine = (b, keys) => h("p", { class: "small" }, "Thresholds: ", ...keys.flatMap((k) => [k.replace(/^fall\./, "") + " " + (b.thresholds && b.thresholds[k] ? thrValue(b.thresholds[k]) : "?") + " ", basisChips(b.thresholds && b.thresholds[k]), "  "]));
+// the fall rule in force beside the default rule A's fall time (the default is always computed, so a reader's own rule can be read against it)
+const fallRuleLine = (b) => { const sel = b.fall.rule_selected, d = b.fall.default_rule;
+  return !sel ? null : h("p", { class: "small" }, "Fall rule in force: " + sel.text + (sel.is_default ? " (the default rule)" : " (your rule)"),
+    sel.is_default || !d ? null : " · first fall by the default rule A: " + (d.first_fall_time_s === null ? "none" : fmt(d.first_fall_time_s) + " s = frame " + d.first_fall_frame) + "; the numbers on this card use your rule"); };
 function physicsCard(tl) {
   const b = physBlock(tl), s = b.source, f = b.fall, tr = b.tracking, cf = b.contact_force, g = b.interaction.hand_gap_cm, ft = f.first_fall_time_s, ff = f.first_fall_frame;
   const cov = s.coverage || {};
@@ -116,7 +120,8 @@ function physicsCard(tl) {
     h("p", { class: "small", style: "color:#b3261e", text: humanOf(tl, DEMO.viewer3d && DEMO.viewer3d.label) }),
     line("Run " + s.run_id + " · " + s.status + " · retargeter " + s.retargeter + " · controller " + s.controller + " " + JSON.stringify(s.controller_settings) + " · " + s.ticks + " ticks of " + (s.timestep_ns / 1e6) + " ms · root not pinned · reference " + s.reference_sha256.slice(0, 12) + " · outcome " + s.database_sha256.slice(0, 12)),
     cov.note ? h("p", { class: "small", style: "color:#b3261e;font-weight:600", text: cov.note }) : null,
-    sec("Fall"), thrLine(b, ["fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s", "fall.rule_a.torso_force_n", "fall.rule_c.height_error_m", "fall.rule_c.rotation_error_rad"]), line("Robot 1 " + fell("robot1") + "; robot 2 " + fell("robot2") + ". First fall: " + (ft === null ? "none" : fmt(ft) + " s = frame " + ff + " of " + s.kept_frames) + ". Rule: " + f.robot1.rule),
+    sec("Fall"), thrLine(b, [...(b.fall.rule_selected && !(b.fall.rule_selected.rule === "A" && b.fall.rule_selected.is_default) ? ["fall.rule"] : []), "fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s", "fall.rule_a.torso_force_n", "fall.rule_c.height_error_m", "fall.rule_c.rotation_error_rad",
+      ...Object.keys(b.thresholds || {}).filter((k) => k.startsWith("fall.custom."))]), fallRuleLine(b), line("Robot 1 " + fell("robot1") + "; robot 2 " + fell("robot2") + ". First fall: " + (ft === null ? "none" : fmt(ft) + " s = frame " + ff + " of " + s.kept_frames) + ". Rule: " + f.robot1.rule),
     line("Pelvis height of robot 1 at 0, 0.1 … 1.0 s (m): " + Object.values(f.robot1.pelvis_m_first_second).map(numNA).join(" ") + " · robot 2: " + Object.values(f.robot2.pelvis_m_first_second).map(numNA).join(" ")),
     sec("Interaction metric beside the fall time"),
     line("Hand gap, window mean (cm), robot measured at the " + gapPoint(g) + ": kinematic reference " +numNA(g.kinematic_reference_window_mean) + " · physics output " + numNA(g.physics_window_mean) + " · before the fall " + numNA(g.physics_window_mean_before_fall) + " · after the fall " + numNA(g.physics_window_mean_after_fall)),
@@ -148,6 +153,7 @@ function physicsResults() {
     h("tr", {}, th("Human motion"), ...tiles.map((tl) => td(humanOf(tl, DEMO.viewer3d && DEMO.viewer3d.label) || "not stated"))),
     row("Frames with physics data", frames),
     row("First fall (either robot)", (b) => (b.fall.first_fall_time_s === null ? "none" : fmt(b.fall.first_fall_time_s) + " s = frame " + b.fall.first_fall_frame), true),
+    row("First fall by the default rule A", (b) => (b.fall.default_rule ? (b.fall.default_rule.first_fall_time_s === null ? "none" : fmt(b.fall.default_rule.first_fall_time_s) + " s = frame " + b.fall.default_rule.first_fall_frame) : "not recorded")),
     row("Robot 1 falls at", (b) => (b.fall.robot1.fell ? fmt(b.fall.robot1.time_s) + " s" : "never")), row("Robot 2 falls at", (b) => (b.fall.robot2.fell ? fmt(b.fall.robot2.time_s) + " s" : "never")),
     row("Hand gap, window mean, kinematic reference (cm) [" + gapPoints(B) + "]", (b) => numNA(b.interaction.hand_gap_cm.kinematic_reference_window_mean)),
     row("Hand gap, window mean, physics output (cm) [" + gapPoints(B) + "]", (b) => numNA(b.interaction.hand_gap_cm.physics_window_mean) + after(b, b.interaction.hand_gap_cm.physics_window_mean) + (b.interaction.hand_gap_cm.mark ? " — " + b.interaction.hand_gap_cm.mark : "")),
@@ -238,7 +244,7 @@ function stepLinesDemo(ty, r, t, live) {
     h("p", { class: "glabel", text: "Where a number comes from" }),
     [["guess", "A starting value we picked. Not checked against anything."], ["reported", "A value taken from a paper or dataset, with the source named."],
      ["observed", "Measured on the human mocap clip, for example the largest hand gap a person showed."], ["calibrated", "Tuned using clips you marked as good or bad."]]
-      .map(([k, txt]) => h("div", { class: "fld" }, st_chip(k, k), h("span", { class: "small", text: txt }))));
+      .map(([k, txt]) => h("div", { class: "fld" }, st_chip(k, k), h("span", { class: "small", text: txt }))), fallRuleCard(ty));
 }
 
 // Demo build only (tools/build_demo.py appends this to demo.js, after window.EM_DEMO): narrows the menus to configs/demo.yaml and adds the footer label.

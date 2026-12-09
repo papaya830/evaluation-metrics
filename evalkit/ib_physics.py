@@ -41,10 +41,37 @@ from .metrics.interaction import awd
 from .scenarios.scenario import min_distance, pair_distance_series
 from .schema import ClipData
 
-FALL_Z_M, FALL_MIN_S, TORSO_FORCE_N = 0.45, 0.2, 0.01
-RULE_A = f"pelvis below {FALL_Z_M} m for at least {FALL_MIN_S} s (the rule InteractionBench's docs use; time = start of that stretch)"
-RULE_B = f"pelvis or torso touching the floor with a contact force above {TORSO_FORCE_N} N (same docs)"
-RULE_C = f"PDF 3.4 (evalkit): anchor or end-effector height error above {P.FALL_Z_M} m, or root rotation error above {P.FALL_ROT_RAD} rad"
+# the shipped defaults live in configs/thresholds.yaml (evalkit.thresholds); the rule in force comes from a ThresholdSettings (a thresholds config file or CLI flags)
+FALL_Z_M, FALL_MIN_S, TORSO_FORCE_N = (TH.default_value(k) for k in ("fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s", "fall.rule_a.torso_force_n"))
+
+
+def rule_a_text(z=FALL_Z_M, s=FALL_MIN_S) -> str:
+    return f"pelvis below {z} m for at least {s} s (the rule InteractionBench's docs use; time = start of that stretch)"
+
+
+def rule_b_text(force=TORSO_FORCE_N) -> str:
+    return f"pelvis or torso touching the floor with a contact force above {force} N (same docs)"
+
+
+def rule_c_text(z=P.FALL_Z_M, rot=P.FALL_ROT_RAD) -> str:
+    return f"PDF 3.4 (evalkit): anchor or end-effector height error above {z} m, or root rotation error above {rot} rad"
+
+
+RULE_A, RULE_B, RULE_C = rule_a_text(), rule_b_text(), rule_c_text()
+
+
+def rule_text(rule: "TH.FallRule") -> str:
+    """The text of the fall rule in force. Rule A at the shipped numbers is RULE_A exactly."""
+    if rule.rule == "C":
+        return rule_c_text(rule.height_error_m, rule.rotation_error_rad)
+    if rule.rule == "custom":
+        t = f"your rule: pelvis below {rule.pelvis_z_m} m for at least {rule.min_duration_s} s"
+        t += "" if rule.torso_force_n is None else f", or a pelvis or torso contact with the floor with a force above {rule.torso_force_n} N"
+        return t + "; time = start of that low stretch, or the first such contact"
+    if (rule.pelvis_z_m, rule.min_duration_s) == (FALL_Z_M, FALL_MIN_S):
+        return RULE_A
+    return (f"pelvis below {rule.pelvis_z_m} m for at least {rule.min_duration_s} s (rule A with your numbers; the shipped rule A is {FALL_Z_M} m for {FALL_MIN_S} s; "
+            "time = start of that stretch)")
 EE_LINKS = ("left_ankle_roll_link", "right_ankle_roll_link", "left_wrist_yaw_link", "right_wrist_yaw_link")
 SAMPLE_RULE = ("nearest sampled state to each kept reference frame, only where one lies within half the outcome's sampling interval (so a frame "
                "at most half an interval after the last sampled state is observed, from that state); frames further past the last state are not "
@@ -176,16 +203,16 @@ def physics_clip(ref_clip: ClipData, run_dir, model_xml, cfg):
 
 
 # ------------------------------------------------------------------------------------------------------------------ falls
-def fall_rule_a(t, pelvis_z, dt) -> float | None:
-    """Start time of the first stretch with the pelvis below FALL_Z_M lasting at least FALL_MIN_S; None if there is none."""
-    low = np.asarray(pelvis_z) < FALL_Z_M
+def fall_rule_a(t, pelvis_z, dt, z_m: float = FALL_Z_M, min_s: float = FALL_MIN_S) -> float | None:
+    """Start time of the first stretch with the pelvis below z_m lasting at least min_s (the shipped rule A by default); None if there is none."""
+    low = np.asarray(pelvis_z) < z_m
     i = 0
     while i < len(t):
         if low[i]:
             j = i
             while j < len(t) and low[j]:
                 j += 1
-            if t[j - 1] - t[i] + dt >= FALL_MIN_S - 1e-9:
+            if t[j - 1] - t[i] + dt >= min_s - 1e-9:
                 return float(t[i])
             i = j
         else:
@@ -198,25 +225,48 @@ def _pelvis_at(st, z, x):
     return float(np.interp(x, st, z)) if st[0] - 1e-9 <= x <= st[-1] + 1e-9 else None
 
 
-def falls(ref_clip, sim_clip, out) -> dict:
-    """ref_clip / sim_clip: the observed frames (physics_clip's reference_observed and sim)."""
+def falls(ref_clip, sim_clip, out, rule: "TH.FallRule" = None) -> dict:
+    """ref_clip / sim_clip: the observed frames (physics_clip's reference_observed and sim). rule: the fall rule in force (default: the shipped rule A).
+    `time_s`, `first_fall_*` and every "after a fall" mark follow that rule. The shipped rule A is always computed too (`default_rule`), beside it; rule B (torso or
+    pelvis on the floor) and rule C (the PDF's) are reported per robot whichever rule is in force."""
+    rule = rule or TH.ThresholdSettings().fall_rule()
+    dflt = TH.ThresholdSettings().fall_rule()
     dt = out["timestep_ns"] / 1e9
     st = out["sample_time_s"]
-    res = {}
+    res, shipped = {}, {}
     for k, key in enumerate(("robot1", "robot2")):
         z = out["sample_pelvis"][:, k, 2]
-        a = fall_rule_a(st, z, dt)
-        hit = np.nonzero(out["torso_floor_force"][:, k] > TORSO_FORCE_N)[0]
-        c = P.fall_check(ref_clip, sim_clip, k + 1, "pelvis", [n for n in EE_LINKS if n in ref_clip.link_names])
-        res[key] = {"fell": a is not None, "time_s": a, "rule": RULE_A,
-                    "torso_floor_contact_time_s": (float(out["tick_time_s"][hit[0]]) if len(hit) else None), "torso_floor_rule": RULE_B,
-                    "pdf_rule_first_frame": c["first_fall_frame"], "pdf_rule_time_s": (None if c["first_fall_frame"] is None else c["first_fall_frame"] / ref_clip.fps),
-                    "pdf_rule": RULE_C,
+        force = out["torso_floor_force"][:, k]
+        a = fall_rule_a(st, z, dt, rule.pelvis_z_m, rule.min_duration_s)
+        hit = np.nonzero(force > rule.rule_b_force_n)[0]
+        c = P.fall_check(ref_clip, sim_clip, k + 1, "pelvis", [n for n in EE_LINKS if n in ref_clip.link_names], rule.height_error_m, rule.rotation_error_rad)
+        pdf_time = None if c["first_fall_frame"] is None else c["first_fall_frame"] / ref_clip.fps
+        if rule.rule == "C":
+            used = pdf_time
+        else:
+            used = a
+            if rule.rule == "custom" and rule.torso_force_n is not None:          # the reader's optional floor-contact condition: whichever comes first
+                hc = np.nonzero(force > rule.torso_force_n)[0]
+                touch = float(out["tick_time_s"][hc[0]]) if len(hc) else None
+                used = min([x for x in (a, touch) if x is not None], default=None)
+        shipped[key] = fall_rule_a(st, z, dt, dflt.pelvis_z_m, dflt.min_duration_s)
+        res[key] = {"fell": used is not None, "time_s": used, "rule": rule_text(rule),
+                    "torso_floor_contact_time_s": (float(out["tick_time_s"][hit[0]]) if len(hit) else None), "torso_floor_rule": rule_b_text(rule.rule_b_force_n),
+                    "pdf_rule_first_frame": c["first_fall_frame"], "pdf_rule_time_s": pdf_time,
+                    "pdf_rule": rule_c_text(rule.height_error_m, rule.rotation_error_rad),
                     "lowest_pelvis_m": float(z.min()),
                     "pelvis_m_first_second": {f"{x:.1f}s": _pelvis_at(st, z, x) for x in np.arange(0, 1.01, 0.1)}}
+    first = lambda ts: min([t for t in ts if t is not None], default=None)
     times = [r["time_s"] for r in res.values() if r["time_s"] is not None]
     res["first_fall_time_s"] = min(times) if times else None
     res["first_fall_frame"] = None if not times else int(math.ceil(min(times) * ref_clip.fps - 1e-9))
+    res["rule_selected"] = {"rule": rule.rule, "text": rule_text(rule), "is_default": bool(rule.is_default),
+                            "values": {"pelvis_z_m": rule.pelvis_z_m, "min_duration_s": rule.min_duration_s, "torso_force_n": rule.torso_force_n,
+                                       "height_error_m": rule.height_error_m, "rotation_error_rad": rule.rotation_error_rad}}
+    ff = first(shipped.values())
+    res["default_rule"] = {"rule": "A", "text": rule_text(dflt), "robot1": {"fell": shipped["robot1"] is not None, "time_s": shipped["robot1"]},
+                           "robot2": {"fell": shipped["robot2"] is not None, "time_s": shipped["robot2"]}, "first_fall_time_s": ff,
+                           "first_fall_frame": None if ff is None else int(math.ceil(ff * ref_clip.fps - 1e-9))}
     res["note"] = "a value is marked 'after a fall' when its frames are at or after the first fall of either robot; pelvis heights past the outcome's last state are null"
     return res
 
@@ -369,22 +419,18 @@ def contact_block(out, fall) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------------------------- block
-def physics_thresholds() -> dict:
-    """The thresholds of the physics numbers with their basis and origin: fall rules A (and its torso-force rule B) and C, and the large-angle line.
-    They are code constants today (not changeable by the user), so every origin is the shipped default."""
-    return {"fall.rule_a.pelvis_z_m": TH.global_entry("fall.rule_a.pelvis_z_m", FALL_Z_M),
-            "fall.rule_a.min_duration_s": TH.global_entry("fall.rule_a.min_duration_s", FALL_MIN_S),
-            "fall.rule_a.torso_force_n": TH.global_entry("fall.rule_a.torso_force_n", TORSO_FORCE_N),
-            "fall.rule_c.height_error_m": TH.global_entry("fall.rule_c.height_error_m", P.FALL_Z_M),
-            "fall.rule_c.rotation_error_rad": TH.global_entry("fall.rule_c.rotation_error_rad", P.FALL_ROT_RAD),
-            "large_angle.threshold_rad": TH.global_entry("large_angle.threshold_rad", P.LARGE_ANGLE_RAD)}
+def physics_thresholds(settings: "TH.ThresholdSettings" = None) -> dict:
+    """The thresholds of the physics numbers with their basis and origin: the fall rule in force and its numbers (rule A and C, rule B's force, and the reader's own
+    numbers for a custom rule) and the large-angle line. With no settings these are the shipped defaults."""
+    return (settings or TH.ThresholdSettings()).fall_thresholds()
 
 
-def physics_block(ref_clip, run_dir, model_xml, cfg, scn, kin_result) -> dict:
+def physics_block(ref_clip, run_dir, model_xml, cfg, scn, kin_result, settings: "TH.ThresholdSettings" = None) -> dict:
     sim, out, info = physics_clip(ref_clip, run_dir, model_xml, cfg)
     ref_obs = info["reference_observed"]
     ratio = kin_result["meta"]["height_ratio_robot_over_human"]
-    fall = falls(ref_obs, sim, out)
+    settings = settings or TH.ThresholdSettings()
+    fall = falls(ref_obs, sim, out, settings.fall_rule())
     ref_prov = json.loads(ref_clip.provenance)
     ctl = out["controller"] or {}
     return {
@@ -398,7 +444,7 @@ def physics_block(ref_clip, run_dir, model_xml, cfg, scn, kin_result) -> dict:
                    "max_sample_time_error_ms": info["max_sample_time_error_ms"],
                    "smplx_stand_in": ref_prov["smplx_stand_in"], "root_pinned": False},
         "fall": fall,
-        "thresholds": physics_thresholds(),
+        "thresholds": physics_thresholds(settings),
         "interaction": interaction_block(ref_obs, sim, fall, kin_result, scn, cfg, ratio, n_total=ref_clip.n_frames),
         "tracking": tracking_block(ref_obs, sim, fall, cfg),
         "contact_force": contact_block(out, fall),
@@ -412,7 +458,7 @@ def retargeter_id(clip: ClipData):
     return (((prov.get("reference") or {}).get("provenance") or {}).get("retargeter") or {}).get("identity", {}).get("name")
 
 
-def attach_outcomes(runs, clips, outcomes, cfg_for, scn_for) -> int:
+def attach_outcomes(runs, clips, outcomes, cfg_for, scn_for, settings: "TH.ThresholdSettings" = None) -> int:
     """Set result['physics_ib'][controller] on every run whose clip the outcome belongs to. outcomes: [(run folder, model xml)].
     An outcome belongs to the clip whose reference.json it carries (sha256 of the file), so several retargeters and several controllers of one
     clip go into one report. The key is the controller's name from the outcome's own manifest ('pd', 'yahmp', ...); two outcomes with the same
@@ -431,7 +477,7 @@ def attach_outcomes(runs, clips, outcomes, cfg_for, scn_for) -> int:
                 if str(r.clip_id) != str(clip.clip_id) or r.variant != clip.method:
                     continue
                 if r.profile not in blocks:
-                    blocks[r.profile] = physics_block(clip, run_dir, model_xml, cfg_for(r.profile), scn_for(str(clip.clip_id)), r.result)
+                    blocks[r.profile] = physics_block(clip, run_dir, model_xml, cfg_for(r.profile), scn_for(str(clip.clip_id)), r.result, settings)
                 ctl = blocks[r.profile]["source"]["controller"] or "unknown"
                 have = r.result.setdefault("physics_ib", {})
                 if ctl in have:
@@ -471,13 +517,18 @@ def _physics_one(r, b) -> str:
         out.append("COVERAGE: " + cov["note"])
     if s["smplx_stand_in"]:
         out.append("WARNING SMPL-X STAND-IN: the human the retargeter used came from the python smplx package, not the Blender add-on; provisional.")
-    out += ["", "FALL", f"  rule A (headline): {RULE_A}", f"  rule B: {RULE_B}", f"  rule C: {RULE_C}"]
+    sel = fl["rule_selected"]
+    out += ["", "FALL", f"  rule {sel['rule']} (headline{'' if sel['is_default'] else ', your choice'}): {sel['text']}", f"  rule B: {fl['robot1']['torso_floor_rule']}", f"  rule C: {fl['robot1']['pdf_rule']}"]
     for key in ("robot1", "robot2"):
         f = fl[key]
-        out.append(f"  {key}: fell {'at ' + _f(f['time_s'], 3, ' s') if f['fell'] else 'never (rule A)'} | torso/pelvis on floor from {_f(f['torso_floor_contact_time_s'], 3, ' s')} | "
+        out.append(f"  {key}: fell {'at ' + _f(f['time_s'], 3, ' s') if f['fell'] else 'never (rule ' + sel['rule'] + ')'} | torso/pelvis on floor from {_f(f['torso_floor_contact_time_s'], 3, ' s')} | "
                    f"rule C at {_f(f['pdf_rule_time_s'], 3, ' s')} | lowest pelvis {f['lowest_pelvis_m']:.3f} m")
         out.append("     pelvis height (m) at 0.0 .. 1.0 s: " + " ".join("n/a" if v is None else f"{v:.2f}" for v in f["pelvis_m_first_second"].values()))
     out.append(f"  first fall (either robot): {_f(ft, 3, ' s')}" + ("" if ft is None else f" = frame {fl['first_fall_frame']} of {s['kept_frames']}"))
+    if not sel["is_default"]:
+        d = fl["default_rule"]
+        out.append(f"  first fall by the default rule A ({d['text']}): {_f(d['first_fall_time_s'], 3, ' s')}" + ("" if d["first_fall_time_s"] is None else f" = frame {d['first_fall_frame']}")
+                   + "; the numbers above use your rule")
     g = it["hand_gap_cm"]
     out += ["", f"INTERACTION METRICS beside the fall time (first fall {_f(ft, 3, ' s')}; window {it['window_frames']} frames, "
                 f"{it.get('window_frames_observed', it['window_frames'])} with physics data, {it['window_frames_after_first_fall']} of them at or after the fall)",

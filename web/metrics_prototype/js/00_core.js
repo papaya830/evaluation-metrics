@@ -7,7 +7,7 @@ const DEMO = window.EM_DEMO || null;   // set only in the demo build (demo.js): 
 const BUILDER_SPEC = window.EM_DATA.spec;
 const PRESETS = window.EM_DATA.presets;   // web/presets/*.json, embedded at build time
 
-const st = { rules: {}, rulesErr: [], rulesNote: "", clip: null, method: 0, frame: 0, play: false, speed: 1, all: false, focus: null, applied: null, applying: false, type: null, add: null };
+const st = { fall: { rule: "A", pelvis: "", min: "", force: "" }, rules: {}, rulesErr: [], rulesNote: "", clip: null, method: 0, frame: 0, play: false, speed: 1, all: false, focus: null, applied: null, applying: false, type: null, add: null };
 const CURVE_KEYS = CONFIG.curveKeys;   // rows that have an exported per-frame curve (handshake hand gap)
 let ui = {}, raf = 0, last = 0;
 
@@ -31,6 +31,14 @@ function fmt(v) {
 const dirText = (r) => (r.better === "lower" || r.better === "higher" ? "registry convention: " + r.better + " reads as closer to the human; your line decides" : "");
 const unitText = (r) => (r.unit && r.unit !== "bool" ? r.unit : "");
 const isNum = (c) => c.status === "ok" && typeof c.value === "number";
+// the thresholds that decide the fall time of a physics block, by the rule in force (an older block without rule_selected used rule A at the shipped numbers)
+function fallKeysFor(b) {
+  const sel = b.fall && b.fall.rule_selected, T = b.thresholds || {};
+  if (!sel || (sel.rule === "A" && sel.is_default)) return ["fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s"];
+  if (sel.rule === "C") return ["fall.rule", "fall.rule_c.height_error_m", "fall.rule_c.rotation_error_rad"];
+  if (sel.rule === "custom") return ["fall.rule", ...["fall.custom.pelvis_z_m", "fall.custom.min_duration_s", "fall.custom.torso_force_n"].filter((k) => k in T)];
+  return ["fall.rule", "fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s"];
+}
 
 // ---- thresholds: the basis and the origin the report recorded for each threshold (meta.thresholds, attached to the table as table.thresholds by evalkit/page_data.py) ----
 // A value is shown the way evalkit.thresholds.format_value writes it (30.0 -> "30"); the metric -> thresholds table is DATA.threshold_map, the one in evalkit.thresholds.

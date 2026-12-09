@@ -18,6 +18,28 @@ function markUser(doc, keys, drop) {
 const SUCCESS_TYPES = ["handshake", "hug", "distance_duration", "none"];
 const scenarioText = (doc, note) => "# " + note + "\n" + SCENARIO_KEYS.filter((k) => k in doc).map((k) => k + ": " + JSON.stringify(doc[k])).join("\n") + "\n";
 
+// ---- the fall rule: a thresholds config file (evalkit.thresholds.ThresholdSettings reads it: `evalkit report ... --thresholds FILE`) ----
+// f = { rule: "A" | "C" | "custom", pelvis, min, force } with the custom rule's numbers as the reader typed them (strings). Rule A is the default and needs no file.
+function fallErrors(f) {
+  const e = [];
+  if (!["A", "C", "custom"].includes(f.rule)) { e.push("choose a fall rule"); return e; }
+  if (f.rule !== "custom") return e;
+  if (f.pelvis === "" || !(Number(f.pelvis) > 0)) e.push("pelvis height must be a number above 0 m");
+  if (f.min === "" || !(Number(f.min) > 0)) e.push("minimum time below it must be a number above 0 s");
+  if (f.force !== "" && !(Number(f.force) >= 0)) e.push("floor-contact force must be 0 N or more, or empty");
+  return e;
+}
+function thresholdsFileText(f, type) {
+  if (!f || f.rule === "A" || fallErrors(f).length) return null;
+  const lines = ["# Thresholds config written by the Rules page for " + type + ". Use it: evalkit report ... --thresholds <this file>", "thresholds_version: 1", "fall_rule: " + JSON.stringify(f.rule)];
+  if (f.rule === "custom") {
+    const v = { "fall.custom.pelvis_z_m": { value: Number(f.pelvis), ...USER_BASIS }, "fall.custom.min_duration_s": { value: Number(f.min), ...USER_BASIS } };
+    if (f.force !== "") v["fall.custom.torso_force_n"] = { value: Number(f.force), ...USER_BASIS };
+    lines.push("values: " + JSON.stringify(v));
+  }
+  return lines.join("\n") + "\n";
+}
+
 // problems that evalkit's scenario loader would refuse (mirrors scenario_from_dict for the fields this page edits)
 function scenarioErrors(d, roles) {
   const e = [];
@@ -107,5 +129,5 @@ function matchOwn(name, cands) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { markUser, USER_BASIS, scenarioText, scenarioErrors, parseScenario, scopeFor, parseOwn, ownFileText, matchOwn, OWN_TEMPLATE };
+  module.exports = { markUser, USER_BASIS, fallErrors, thresholdsFileText, scenarioText, scenarioErrors, parseScenario, scopeFor, parseOwn, ownFileText, matchOwn, OWN_TEMPLATE };
 }

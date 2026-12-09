@@ -113,8 +113,8 @@ def test_reported_for_the_pdf_values_and_guess_for_the_rest():
 
 def test_the_global_thresholds_have_the_right_basis():
     g = TH.load_global_basis()
-    reported = {"skating.near_ground_m", "f1.taus_m", "fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s", "fall.rule_c.height_error_m", "fall.rule_c.rotation_error_rad", "large_angle.threshold_rad"}
-    guess = {"skating.theta_m_s", "floor.height_m", "contact.tolerance_cm", "fall.rule_a.torso_force_n"}
+    reported = {"skating.near_ground_m", "f1.taus_m", "fall.rule", "fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s", "fall.rule_c.height_error_m", "fall.rule_c.rotation_error_rad", "large_angle.threshold_rad"}
+    guess = {"skating.theta_m_s", "floor.height_m", "contact.tolerance_cm", "fall.rule_a.torso_force_n", "fall.custom.pelvis_z_m", "fall.custom.min_duration_s", "fall.custom.torso_force_n"}
     assert {k for k, v in g.items() if v["basis"] == "reported"} == reported and {k for k, v in g.items() if v["basis"] == "guess"} == guess
     assert "docs/scope.md" in g["fall.rule_a.pelvis_z_m"]["source"] and "PDF 3.4" in g["fall.rule_c.height_error_m"]["source"].replace("docs/metrics.pdf ", "PDF ")
     assert "our own choice" in g["fall.rule_a.torso_force_n"]["source"]                   # the 0.01 N has no source but ours
@@ -133,7 +133,7 @@ def test_a_missing_basis_is_a_stated_guess_never_promoted_and_a_bad_one_is_refus
 def test_configs_thresholds_yaml_covers_every_threshold_the_code_reports():
     g = set(TH.load_global_basis())
     seen = {k for k in result()["meta"]["thresholds"] if not k.startswith(("trigger.", "phases.", "success.", "torso_box.", "sanity."))} | set(physics_thresholds())
-    assert seen == g, (seen ^ g)
+    assert seen == {k for k in g if not k.startswith("fall.custom.")}, (seen ^ g)          # the custom rule's keys appear only when a custom rule is chosen
 
 
 def test_the_values_recorded_are_the_values_used():

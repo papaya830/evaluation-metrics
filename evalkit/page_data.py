@@ -63,4 +63,7 @@ def page_data(report_paths) -> dict:
     report_fields(records, tables)
     for t in tables:
         del t["profile"]
-    return {"tables": tables, "labels": web_labels(), "threshold_map": {k: list(v) for k, v in TH.METRIC_THRESHOLDS.items()}}
+    return {"tables": tables, "labels": web_labels(), "threshold_map": {k: list(v) for k, v in TH.METRIC_THRESHOLDS.items()},
+            "default_verdict_map": dict(TH.DEFAULT_VERDICT_FOR),
+            "fall_defaults": {"A": {"pelvis_z_m": TH.default_value("fall.rule_a.pelvis_z_m"), "min_duration_s": TH.default_value("fall.rule_a.min_duration_s")},
+                              "C": {"height_error_m": TH.default_value("fall.rule_c.height_error_m"), "rotation_error_rad": TH.default_value("fall.rule_c.rotation_error_rad")}}}

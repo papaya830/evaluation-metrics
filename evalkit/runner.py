@@ -52,11 +52,11 @@ def estimate_clip_height_ratio(clip, cfg) -> float:
                          np.mean([estimate_height(h["head"], feet(h)) for h in hum]))
 
 
-def _skating_block(fp, sole, fps, theta, floor_height, foot_names=()) -> dict:
+def _skating_block(fp, sole, fps, theta, floor_height, foot_names=(), near_ground=NEAR_GROUND_M) -> dict:
     """PDF skating definition (primary) plus labelled secondary diagnostics, for one robot."""
     height_src = "true per-frame sole z" if sole is not None else "link origin z"
-    prim = {**foot_skating(fp, fps, theta, floor_height=floor_height, foot_z=sole),
-            "definition": f"PDF: frames where a foot below 0.05 m moves horizontally faster than theta, / T; foot height = {height_src}"}
+    prim = {**foot_skating(fp, fps, theta, floor_height=floor_height, foot_z=sole, near_ground=near_ground),
+            "definition": f"PDF: frames where a foot below {near_ground} m moves horizontally faster than theta, / T; foot height = {height_src}"}
     z = sole if sole is not None else fp[:, :, 2]
     off = float(np.median(z.min(axis=1)))  # one constant per clip: the typical height of the lower foot
     sec = {
@@ -64,16 +64,16 @@ def _skating_block(fp, sole, fps, theta, floor_height, foot_names=()) -> dict:
                                            "p95_cm_s": prim["near_ground_speed_p95_cm_s"],
                                            "note": "horizontal speed of near-ground foot-frames; diagnostic"},
         "strict_near_ground_t_and_t1": {**foot_skating(fp, fps, theta, floor_height=floor_height, foot_z=sole,
-                                                       strict_both_frames=True),
+                                                       strict_both_frames=True, near_ground=near_ground),
                                         "note": "diagnostic: near ground at BOTH t and t+1"},
-        "constant_floor_offset": {**foot_skating(fp, fps, theta, floor_height=floor_height + off, foot_z=sole),
+        "constant_floor_offset": {**foot_skating(fp, fps, theta, floor_height=floor_height + off, foot_z=sole, near_ground=near_ground),
                                   "floor_offset_m": off,
                                   "note": "diagnostic: ONE constant per-clip offset (median over frames of the lower foot's height) "
                                           "subtracted, so the near-ground test is not confounded by feet that sit below the floor "
                                           "in every frame"},
-        "peak": skating_peak(fp, fps, theta, floor_height=floor_height, foot_z=sole)}
+        "peak": skating_peak(fp, fps, theta, floor_height=floor_height, foot_z=sole, near_ground=near_ground)}
     if sole is not None:
-        sec["pdf_literal_link_origin"] = {**foot_skating(fp, fps, theta, floor_height=floor_height),
+        sec["pdf_literal_link_origin"] = {**foot_skating(fp, fps, theta, floor_height=floor_height, near_ground=near_ground),
                                           "note": "link-origin height instead of the true sole"}
     if sec["peak"] and foot_names:
         sec["peak"]["foot"] = foot_names[sec["peak"]["foot_index"]]
@@ -113,7 +113,8 @@ def _penetration_block(fp, sole, fixed_offset, floor_height) -> dict:
 def run_clip(clip, scn, cfg, *, floor_height: float = 0.0, theta: float = DEFAULT_THETA_M_S,
              contact_tolerance_cm: float = DEFAULT_CONTACT_TOLERANCE_CM, f1_taus=DEFAULT_F1_TAUS_M,
              sweep_taus=DEFAULT_SWEEP_TAUS_M, sweep_ks=DEFAULT_SWEEP_KS, height_ratio: float = None,
-             height_ratio_source: str = None, source_file: str = None, threshold_origins: dict = None) -> dict:
+             height_ratio_source: str = None, source_file: str = None, threshold_origins: dict = None,
+             near_ground_m: float = NEAR_GROUND_M, settings: "TH.ThresholdSettings" = None) -> dict:
     """height_ratio: ONE fixed robot/human ratio for a whole comparison (so AWD scaling and the robot torso-box depth
     do not differ between methods). If None it is estimated from this clip alone."""
     T, names = clip.n_frames, clip.link_names
@@ -152,9 +153,9 @@ def run_clip(clip, scn, cfg, *, floor_height: float = 0.0, theta: float = DEFAUL
         whole["foot_skating"] = {}
         for i, pos, _ in robots:
             fp = pos[:, cfg.foot_indices(names)]
-            blk = _skating_block(fp, sole[i], clip.fps, theta, floor_height, cfg.foot_links)
+            blk = _skating_block(fp, sole[i], clip.fps, theta, floor_height, cfg.foot_links, near_ground_m)
             blk["theta_sweep"] = foot_skating_theta_sweep(fp, clip.fps, DEFAULT_THETA_SWEEP_M_S,
-                                                          floor_height=floor_height, foot_z=sole[i])
+                                                          floor_height=floor_height, foot_z=sole[i], near_ground=near_ground_m)
             whole["foot_skating"][f"robot{i}"] = blk
         whole["foot_sliding_holosoma_style"] = {}
         for i, pos, _ in robots:
@@ -296,13 +297,13 @@ def run_clip(clip, scn, cfg, *, floor_height: float = 0.0, theta: float = DEFAUL
                         "rate and global tracking error are 0 by construction and are not reported")
 
     # every threshold this result used, with its basis and where its value came from (evalkit.thresholds; nothing here changes a value)
-    o = threshold_origins or {}
+    o, S = threshold_origins or {}, settings or TH.ThresholdSettings()
     th = {**scn.thresholds(),
-          "skating.theta_m_s": TH.global_entry("skating.theta_m_s", float(theta), o.get("skating.theta_m_s"), DEFAULT_THETA_M_S, True),
-          "skating.near_ground_m": TH.global_entry("skating.near_ground_m", NEAR_GROUND_M, o.get("skating.near_ground_m")),
-          "floor.height_m": TH.global_entry("floor.height_m", float(floor_height), o.get("floor.height_m"), 0.0, True),
-          "contact.tolerance_cm": TH.global_entry("contact.tolerance_cm", float(contact_tolerance_cm), o.get("contact.tolerance_cm"), DEFAULT_CONTACT_TOLERANCE_CM, True),
-          "f1.taus_m": TH.global_entry("f1.taus_m", [float(t) for t in f1_taus], o.get("f1.taus_m"), list(DEFAULT_F1_TAUS_M), True)}
+          "skating.theta_m_s": S.entry("skating.theta_m_s", float(theta), o.get("skating.theta_m_s")),
+          "skating.near_ground_m": S.entry("skating.near_ground_m", float(near_ground_m), o.get("skating.near_ground_m")),
+          "floor.height_m": S.entry("floor.height_m", float(floor_height), o.get("floor.height_m")),
+          "contact.tolerance_cm": S.entry("contact.tolerance_cm", float(contact_tolerance_cm), o.get("contact.tolerance_cm")),
+          "f1.taus_m": S.entry("f1.taus_m", [float(t) for t in f1_taus], o.get("f1.taus_m"))}
     result = {
         "meta": {
             "clip_id": clip.clip_id, "method": clip.method, "robot": clip.robot, "source": clip.source,

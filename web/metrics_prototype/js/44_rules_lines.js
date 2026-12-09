@@ -73,7 +73,7 @@ function stepLines(ty, r, t, live) {
     h("p", { class: "glabel", text: "Where a number comes from" }),
     [["guess", "A starting value we picked. Not checked against anything."], ["reported", "A value taken from a paper or dataset, with the source named."],
      ["observed", "Measured on the human mocap clips you have, for example the largest hand gap a person showed."], ["calibrated", "Tuned using clips you marked as good or bad."]]
-      .map(([k, txt]) => h("div", { class: "fld" }, st_chip(k, k), h("span", { class: "small", text: txt }))));
+      .map(([k, txt]) => h("div", { class: "fld" }, st_chip(k, k), h("span", { class: "small", text: txt }))), fallRuleCard(ty));
 }
 
 // ---- right column: preview (easy to drop: delete this function and its one call), scenario file, export / import ---------------------------
@@ -96,6 +96,8 @@ function fileCard(ty, r, live) {
     download(ty.id + ".yaml", scenarioText(outDoc(r), note(ty)));
     download("rules_" + ty.id + ".yaml", RulesCore.dump(linesDoc(ty)));
     if (r.own.length) download("my_metrics_" + ty.id + ".yaml", ownFileText(r.own));
+    const thf = thresholdsFileText(st.fall, ty.id);                       // only when the fall rule is not the default
+    if (thf) download("thresholds_" + ty.id + ".yaml", thf);
   } }, "Export scenario and rules");
   const note = (x) => "Scenario written by the Rules page for " + x.name + ". UNTUNED: the numbers are choices, not calibrated values.";
   live.add(() => {

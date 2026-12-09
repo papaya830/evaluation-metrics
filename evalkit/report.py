@@ -300,7 +300,7 @@ def hug_diagnostics_text(runs, existing: dict = None, primary: str = PRIMARY_PRO
         for k, v in hd["human_distance"].items():
             b = v["n_frames_below"]
             rows.append([k, fmt(v["min_m"]), fmt(v["median_m"]), fmt(v["max_m"]), f"{v['closest_frame']} ({v['closest_t_s']:.2f} s)",
-                         *[f"{b[t]}/{v['n_frames']}" for t in ("tau_0.2", "tau_0.35", "tau_0.5")]])
+                         *[(f"{b[t]}/{v['n_frames']}" if t in b else "n/a (tau not computed)") for t in ("tau_0.2", "tau_0.35", "tau_0.5")]])
         out.append(_table("H1. human distance per series (the trigger and the F1 label use the first row)",
                           ["series", "min m", "median m", "max m", "closest frame (time)", "frames < 0.2 m", "frames < 0.35 m", "frames < 0.5 m"], rows))
         for k, v in hd["human_distance"].items():
@@ -383,6 +383,9 @@ def pdf_wrist_text(runs, existing_unused=None, primary: str = PRIMARY_PROFILE, t
         P = _primary_runs(runs, cid, primary)
         if not P or not get(P[0].result, "whole_clip", "f1_wrist_pdf", default=None):
             continue
+        if key not in next(iter(P[0].result["whole_clip"]["f1_wrist_pdf"]["by_pair"].values()), {}):
+            out.append(f"PDF WRIST-TO-WRIST F1  clip {cid}: tau {tau:g} m was not computed (the F1 taus in use are {P[0].result['meta']['f1_taus_m']}); this section is skipped")
+            continue
         out.append("=" * 110 + f"\nPDF WRIST-TO-WRIST F1  clip {cid}  tau {tau:g} m  (whole clip, profile {primary})\n" + "=" * 110)
         out.append("PDF text (REPORTED, docs/metrics.pdf 4.3): d = ||p_h1,wrist - p_h2,wrist||, 'micro-averaged over all frames and both hand pairs'. "
                    "The text does not say which wrist of each agent, so LL+RR, LR+RL and the others all fit it (GUESS which one the 0.586 used).")
@@ -390,7 +393,7 @@ def pdf_wrist_text(runs, existing_unused=None, primary: str = PRIMARY_PROFILE, t
         out.append(_table("P1. human wrist-to-wrist distance per pair (same for every variant)",
                           ["pair", "human closest m", "closest at", "human median m", f"human frames < {tau:g} m"],
                           [[n.replace("_", "-"), fmt(v["human"]["min_m"]), f"frame {v['human']['closest_frame']} ({v['human']['closest_t_s']:.2f} s)",
-                            fmt(v["human"]["median_m"]), f"{v['human']['n_frames_below'][key]}/{v['human']['n_frames']}"] for n, v in st.items()]))
+                            fmt(v["human"]["median_m"]), (f"{v['human']['n_frames_below'][key]}/{v['human']['n_frames']}" if key in v["human"]["n_frames_below"] else "n/a (tau not computed)")] for n, v in st.items()]))
         names = [("LL", "left_left"), ("RR", "right_right"), ("LR", "left_right"), ("RL", "right_left")]
         choices = list(P[0].result["whole_clip"]["f1_wrist_pdf"]["pair_choices"])
         rows = []

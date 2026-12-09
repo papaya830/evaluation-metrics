@@ -9,6 +9,7 @@ Both are written into report.json (meta.thresholds) beside the value. Nothing he
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 from pathlib import Path
 
@@ -44,9 +45,15 @@ def load_global_basis(path=None) -> dict:
     key = str(p.resolve())
     if key not in _cache:
         doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-        _cache[key] = {k: {**check_basis(k, v), "name": v.get("name", k), "unit": v.get("unit", ""), "defined_in": v.get("defined_in", ""),
+        _cache[key] = {k: {**check_basis(k, v), "value": v.get("value"), "name": v.get("name", k), "unit": v.get("unit", ""), "defined_in": v.get("defined_in", ""),
                            "changeable": v.get("changeable", "")} for k, v in (doc.get("thresholds") or {}).items()}
     return _cache[key]
+
+
+def default_value(key: str):
+    """The shipped default of a threshold: the `value` in configs/thresholds.yaml (the one place the code reads its defaults from). A list comes back as a list."""
+    v = load_global_basis()[key]["value"]
+    return list(v) if isinstance(v, (list, tuple)) else v
 
 
 def origin_default(file: str, sha256: str, defined_in: str = None) -> dict:
@@ -150,3 +157,173 @@ def describe_for_metric(metric_key: str, thresholds) -> tuple:
     ks = keys_for_metric(metric_key, thresholds)
     return ("; ".join(f"{k}={format_value(thresholds[k]['value'])}{(' ' + thresholds[k]['unit']) if thresholds[k]['unit'] else ''}" for k in ks),
             "; ".join(thresholds[k]["basis"] for k in ks), "; ".join(thresholds[k]["origin"]["kind"] for k in ks))
+
+
+# ============================================================================================ settings: defaults, a user config file, CLI flags
+SETTABLE = frozenset({"skating.theta_m_s", "skating.near_ground_m", "floor.height_m", "contact.tolerance_cm", "f1.taus_m",
+                      "fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s", "fall.rule_a.torso_force_n", "fall.rule_c.height_error_m", "fall.rule_c.rotation_error_rad",
+                      "fall.custom.pelvis_z_m", "fall.custom.min_duration_s", "fall.custom.torso_force_n"})
+FALL_RULES = ("A", "C", "custom")
+CONFIG_KEYS = ("thresholds_version", "fall_rule", "values")
+
+
+@dataclasses.dataclass(frozen=True)
+class FallRule:
+    """The fall rule in force: which one (A = InteractionBench's, C = the PDF's, custom = the reader's) and its numbers. `torso_force_n` is the custom rule's
+    optional floor-contact force (a pelvis or torso contact above it also counts as a fall); rule B's force (`rule_b_force_n`) is only reported beside."""
+    rule: str
+    pelvis_z_m: float
+    min_duration_s: float
+    torso_force_n: float = None
+    height_error_m: float = 0.25
+    rotation_error_rad: float = 0.8
+    rule_b_force_n: float = 0.01
+    is_default: bool = True
+
+
+def _num(key, v, positive=True):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")):
+        raise ValueError(f"{key}: must be a number, got {v!r}")
+    if (v <= 0) if positive else (v < 0):
+        raise ValueError(f"{key}: must be {'above' if positive else 'at least'} 0, got {v!r}")
+    return float(v)
+
+
+def check_value(key: str, v):
+    """A user's value for a threshold, validated and normalised (ValueError names the key)."""
+    if key == "f1.taus_m":
+        if not isinstance(v, (list, tuple)) or not v:
+            raise ValueError(f"{key}: must be a non-empty list of distances in m, got {v!r}")
+        return [_num(key, x) for x in v]
+    if key == "fall.custom.torso_force_n":
+        return None if v is None else _num(key, v, positive=False)
+    if key in ("floor.height_m",):
+        return _num(key, v, positive=False) if v != 0 else 0.0
+    return _num(key, v)
+
+
+class ThresholdSettings:
+    """The thresholds in force for a run: the shipped defaults (configs/thresholds.yaml), overridden by a user's thresholds config file, overridden by CLI flags.
+    Each value keeps its origin (default with file and hash, or user with where it came from) and, for a user value, the basis the user gave (else a stated guess).
+
+    Config file (YAML or JSON):
+        thresholds_version: 1
+        fall_rule: custom                       # A (default) | C | custom
+        values:
+          fall.custom.pelvis_z_m: 0.5           # a number, or {value: 0.5, basis: guess, source: "my note"}
+          fall.custom.min_duration_s: 0.3
+          fall.custom.torso_force_n: 5          # optional; leave out or null to ignore floor contact
+          skating.near_ground_m: 0.06
+          f1.taus_m: [0.25, 0.5]
+    """
+
+    def __init__(self):
+        self.values, self.origins, self.bases = {}, {}, {}
+        self.fall_rule_name, self.fall_rule_origin, self.fall_rule_basis = "A", None, None
+        self.file = None
+
+    # ---- loading
+    @classmethod
+    def load(cls, path=None, cli: dict = None, cli_fall_rule: str = None):
+        """cli: {threshold key: (value, 'CLI flag --x')}; cli_fall_rule: the --fall-rule value (None when not given)."""
+        self = cls()
+        if path is not None:
+            p = Path(path)
+            if not p.is_file():
+                raise ValueError(f"thresholds config not found: {p}")
+            doc = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            if not isinstance(doc, dict) or set(doc) - set(CONFIG_KEYS):
+                raise ValueError(f"{p.name}: top-level keys must be among {CONFIG_KEYS}; got {sorted(doc) if isinstance(doc, dict) else doc!r}")
+            if doc.get("thresholds_version", 1) != 1:
+                raise ValueError(f"{p.name}: thresholds_version must be 1")
+            sha, here = sha256_file(p), f"thresholds config file {p.name}"
+            self.file = {"name": p.name, "sha256": sha}
+            if "fall_rule" in doc:
+                if doc["fall_rule"] not in FALL_RULES:
+                    raise ValueError(f"{p.name}: fall_rule must be one of {FALL_RULES}, got {doc['fall_rule']!r}")
+                self.fall_rule_name, self.fall_rule_origin = doc["fall_rule"], origin_user(here, p.name, sha, doc["fall_rule"] == "A")
+            for key, raw in (doc.get("values") or {}).items():
+                if key not in SETTABLE:
+                    raise ValueError(f"{p.name}: {key!r} is not a threshold you can set; allowed: {sorted(SETTABLE)}")
+                body = raw if isinstance(raw, dict) else {"value": raw}
+                if set(body) - {"value", "basis", "source"}:
+                    raise ValueError(f"{p.name}: {key}: allowed fields are value, basis, source")
+                v = check_value(key, body.get("value"))
+                self.values[key] = v
+                self.origins[key] = origin_user(here, p.name, sha, v == default_value(key))
+                self.bases[key] = check_basis(key, body) if "basis" in body or "source" in body else default_basis(f"set by the user in {p.name}; no source given")
+        for key, (v, how) in (cli or {}).items():
+            v = check_value(key, v)
+            self.values[key] = v
+            self.origins[key] = origin_user(how, equals_shipped_default=(v == default_value(key)))
+            self.bases[key] = default_basis(f"set by the user with {how.replace('CLI flag ', '')}; no source given")
+        if cli_fall_rule is not None:
+            if cli_fall_rule not in FALL_RULES:
+                raise ValueError(f"--fall-rule must be one of {FALL_RULES}, got {cli_fall_rule!r}")
+            self.fall_rule_name, self.fall_rule_origin = cli_fall_rule, origin_user("CLI flag --fall-rule", equals_shipped_default=cli_fall_rule == "A")
+        if self.fall_rule_name != "A":
+            self.fall_rule_basis = default_basis("chosen by the user; no source given") if self.fall_rule_name == "custom" else \
+                {"basis": "reported", "source": "the PDF's fall rule (docs/metrics.pdf 3.4), chosen by the user"}
+        self.fall_rule()                                              # validates (a custom rule needs its height and time)
+        return self
+
+    # ---- reading
+    def value(self, key: str):
+        return self.values[key] if key in self.values else default_value(key)
+
+    def origin(self, key: str) -> dict:
+        return self.origins.get(key) or origin_default(GLOBALS_PATH.relative_to(GLOBALS_PATH.parents[1]).as_posix(), sha256_file(GLOBALS_PATH), load_global_basis()[key]["defined_in"])
+
+    def basis(self, key: str) -> dict:
+        return self.bases.get(key) or {k: load_global_basis()[key][k] for k in ("basis", "source")}
+
+    def entry(self, key: str, value=None, user_from=None) -> dict:
+        """The record of one threshold for report.json: `value` is what was actually used (default: this settings' value); `user_from` says where a value a caller
+        passed outside the settings came from ('CLI flag --theta'); a value that differs from the shipped default with no stated origin is a user value."""
+        info = load_global_basis()[key]
+        v = self.value(key) if value is None else value
+        if key in self.origins:
+            origin, basis = self.origins[key], self.basis(key)
+        elif user_from is not None:
+            origin, basis = origin_user(user_from if isinstance(user_from, str) else user_from.get("from", "user"), equals_shipped_default=not _differs(v, info["value"])), self.basis(key)
+        elif info["value"] is not None and _differs(v, info["value"]):
+            origin, basis = origin_user("caller argument (differs from the shipped default)", equals_shipped_default=False), self.basis(key)
+        else:
+            origin, basis = self.origin(key), self.basis(key)
+        return entry(v, info["unit"], basis, origin, info["name"], info["changeable"])
+
+    def fall_rule(self) -> FallRule:
+        name = self.fall_rule_name
+        custom = [self.values.get(k) for k in ("fall.custom.pelvis_z_m", "fall.custom.min_duration_s")]
+        if name == "custom" and None in custom:
+            raise ValueError("fall_rule custom needs fall.custom.pelvis_z_m and fall.custom.min_duration_s (and optionally fall.custom.torso_force_n)")
+        if name != "custom" and any(k.startswith("fall.custom.") for k in self.values):
+            raise ValueError("fall.custom.* values are set but the fall rule is not custom: choose --fall-rule custom (or fall_rule: custom)")
+        a = (self.value("fall.rule_a.pelvis_z_m"), self.value("fall.rule_a.min_duration_s"))
+        z, s_ = (custom if name == "custom" else a)
+        return FallRule(rule=name, pelvis_z_m=z, min_duration_s=s_, torso_force_n=self.values.get("fall.custom.torso_force_n") if name == "custom" else None,
+                        height_error_m=self.value("fall.rule_c.height_error_m"), rotation_error_rad=self.value("fall.rule_c.rotation_error_rad"),
+                        rule_b_force_n=self.value("fall.rule_a.torso_force_n"), is_default=name == "A" and not any(k.startswith("fall.") for k in self.values))
+
+    def fall_thresholds(self) -> dict:
+        """The records of the fall thresholds for a physics block: the selection, rule A and C numbers, rule B's force, the large-angle line, and (for a custom
+        rule) the reader's own numbers."""
+        out = {"fall.rule": self._rule_entry()}
+        keys = ["fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s", "fall.rule_a.torso_force_n", "fall.rule_c.height_error_m", "fall.rule_c.rotation_error_rad"]
+        if self.fall_rule_name == "custom":
+            keys += ["fall.custom.pelvis_z_m", "fall.custom.min_duration_s"] + (["fall.custom.torso_force_n"] if self.values.get("fall.custom.torso_force_n") is not None else [])
+        for k in keys:
+            out[k] = self.entry(k)
+        out["large_angle.threshold_rad"] = self.entry("large_angle.threshold_rad")
+        return out
+
+    def _rule_entry(self) -> dict:
+        info = load_global_basis()["fall.rule"]
+        origin = self.fall_rule_origin or origin_default(GLOBALS_PATH.relative_to(GLOBALS_PATH.parents[1]).as_posix(), sha256_file(GLOBALS_PATH), info["defined_in"])
+        return entry(self.fall_rule_name, "", self.fall_rule_basis or {"basis": info["basis"], "source": info["source"]}, origin, info["name"], info["changeable"])
+
+
+# The reader's pass/fail line on these metrics is shown beside the tool's own verdict: the built-in success rule of the scenario (handshake: hands closer than 0.3 m for
+# 10 frames; hug: a wrist within 0.45 m of the partner's torso for 3 frames). "same" = the line and the rule measure the same quantity; "other" = they do not (the hug
+# rule is to the partner's torso, the hug hand-gap line is hand to hand). Every other metric has no default threshold. The default is shown for comparison only.
+DEFAULT_VERDICT_FOR = {"hand_gap_wrist_rr_handshake": "same", "wrist_to_torso_box_distance": "same", "hand_gap_wrist_min4_hug": "other"}

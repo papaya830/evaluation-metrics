@@ -30,8 +30,9 @@ function physicsRows(x) {
   const effortWhy = effort ? "" : "not available: " + (je.reason || "the outcome holds no effort measurement");
   return [
     r("Frames with physics data", "frames", orNull(b.source.frames_observed) === null ? b.source.kept_frames : b.source.frames_observed, cov.note || "every frame of the clip"),
-    r("First fall (either robot)", "s", f.first_fall_time_s, f.first_fall_time_s === null ? "no fall by rule A" : "frame " + f.first_fall_frame + "; rule: " + f.robot1.rule, th("fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s")),
-    ...["robot1", "robot2"].map((k, i) => r("Robot " + (i + 1) + " falls at", "s", f[k].time_s, f[k].fell ? "" : "never (rule A)", th("fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s"))),
+    r("First fall (either robot)", "s", f.first_fall_time_s, f.first_fall_time_s === null ? "no fall by the rule in force" : "frame " + f.first_fall_frame + "; rule: " + f.robot1.rule, th(...fallKeysFor(b))),
+    ...(f.default_rule && f.rule_selected && !f.rule_selected.is_default ? [r("First fall by the default rule A", "s", f.default_rule.first_fall_time_s, f.default_rule.first_fall_time_s === null ? "no fall by rule A" : "frame " + f.default_rule.first_fall_frame + "; rule: " + f.default_rule.text, th("fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s"))] : []),
+    ...["robot1", "robot2"].map((k, i) => r("Robot " + (i + 1) + " falls at", "s", f[k].time_s, f[k].fell ? "" : "never (rule " + (f.rule_selected ? f.rule_selected.rule : "A") + ")", th(...fallKeysFor(b)))),
     r("Hand gap, window mean, physics output", "cm", g.physics_window_mean, [g.mark, g.not_observed_mark, gp].filter(Boolean).join("; ")),
     r("Hand gap, window mean before the first fall, physics output", "cm", g.physics_window_mean_before_fall, gp),
     r("Hand gap, window mean after the first fall, physics output", "cm", g.physics_window_mean_after_fall, [g.physics_window_mean_after_fall === null ? "" : "measured after a fall", gp].filter(Boolean).join("; ")),
@@ -89,7 +90,12 @@ function exportModel(m) {
   const sel = m.ex.filter((x) => !rs().off[x.i]), kin = sel.filter((x) => !x.phys), phys = sel.filter((x) => x.phys), runs = kin.map(runMeta), s = summary(vw(), m.on);
   const rows = kin.length ? s.groups.flatMap((g) => g.rows.map((row) => ({ group: g.title, metric: displayName(row), unit: unitText(row), line: s.lineText(row),
     thr: describeThresholds(row.key, kin[0] && kin[0].run && kin[0].run.t.thresholds, DATA.threshold_map),       // thresholds this metric depends on, their basis and origin (from the report)
-    cells: kin.map((x) => { const c = s.cell(x, row); return { value: c.n, status: c.chip[1] }; }) }))) : [];
+    defThr: (() => { const d = m.ty && kin.map((x) => lineDetails(m.ty, x, row.key)).find(Boolean); return d ? (d.def && d.def.label ? d.def.label : "no default threshold for this metric") : ""; })(),
+    cells: kin.map((x) => { const c = s.cell(x, row), dt = m.ty ? lineDetails(m.ty, x, row.key) : null, u = dt && dt.rule.value.unit ? " " + dt.rule.value.unit : "", y = dt && dt.yours, d = dt && dt.def && !dt.def.unavailable ? dt.def : null;
+      // your line's detail and the tool's default for this run, as text (table CSV) and as separate values (long CSV)
+      return { value: c.n, status: c.chip[1], yours: y ? closenessText(y, u) : "", def: dt ? defaultText(dt.def) : "",
+        long: dt ? [y ? y.closest : "", y && y.n !== null ? y.under : "", y ? y.margin : "", d ? (d.success ? "yes" : "no") : "", d ? d.label : (dt.def ? "" : "no default threshold for this metric"),
+          d && d.closest !== null ? d.closest : "", d ? d.under : "", d && d.margin !== null ? d.margin : ""] : null }; }) }))) : [];
   return { sel, kin, phys, runs, rows, s, physRuns: phys.map(runMeta), physRows: phys.flatMap(physicsRows) };
 }
 const csvOf = (em) => (rs().layout === "table" ? tableCsv : longCsv)(em.runs, em.rows);
@@ -158,6 +164,50 @@ function viewerCard(tl, i) {
 }
 // Your passing targets, one row per target and one cell per robot viewer: the state as colour AND text, the value, the target, the hard limit if set, and for a per-frame metric the worst frame
 // with a button that opens the Viewer at that frame. A summary line above counts the states per viewer.
+// ---- the tool's default verdict beside the reader's own line ----------------------------------------------------------------------------------------------
+// A reader's pass/fail line is shown with what the tool's own threshold says for the same run, as PLAIN TEXT labelled "at default threshold X (basis)" and with the closest value,
+// the frames under and the margin for both. The tool has a default only for the hand-gap lines (its built-in success rule); any other metric says so. The default is for comparison:
+// it is never used to colour, order or count runs.
+const sgn = (v, f) => (v >= 0 ? "+" : "-") + f(Math.abs(v));
+const f2 = (v) => (Math.abs(v) >= 1 ? v.toFixed(2) : fmt(v));
+function closenessText(c, unit) {   // {closest, under, n, margin} -> "closest 31.00 cm, 0 of 74 window frames meet it, margin -1.00 cm"
+  if (!c) return "not available";
+  if (c.n === null) return "value " + f2(c.closest) + unit + " (one value for the whole clip: no frames), margin " + sgn(c.margin, f2) + unit;
+  return "closest " + f2(c.closest) + unit + ", " + c.under + " of " + c.n + " window frames meet it, margin " + sgn(c.margin, f2) + unit;
+}
+// the reader's line: the closest window frame, how many window frames meet it and the margin of the closest frame to the target, from the exported per-frame curve when the line's metric has one;
+// otherwise the one value of the clip and its margin. margin > 0: inside the target by that much.
+function readerCloseness(t, rule, col, cell) {
+  const lim = rule.value.value, atMost = rule.must_be === "at_most", cv = t.curves, ser = cv && cv.metric === rule.metric && cv.candidates && cv.candidates[col];
+  if (ser && Array.isArray(ser.values) && Array.isArray(ser.windows)) {
+    const vals = [];
+    for (const w of ser.windows) for (let i = w[0]; i < Math.min(w[1], ser.values.length); i++) vals.push(ser.values[i]);
+    if (vals.length) { const closest = atMost ? Math.min(...vals) : Math.max(...vals); return { closest, under: vals.filter((v) => (atMost ? v <= lim : v >= lim)).length, n: vals.length, margin: atMost ? lim - closest : closest - lim }; }
+  }
+  return typeof cell.value === "number" ? { closest: cell.value, under: null, n: null, margin: atMost ? lim - cell.value : cell.value - lim } : null;
+}
+// the tool's default verdict for the run's column, from the report's stored success block and its recorded threshold; null when the tool has none for this metric
+function defaultVerdict(t, col, metric) {
+  const kind = (DATA.default_verdict_map || {})[metric];
+  if (!kind) return null;
+  const rec = DATA.reports.find((x) => String(x.clip_id) === String(t.clip_id) && x.variant === col && x.keypoint_profile === "anatomical"), s = rec && rec.result.in_window && rec.result.in_window.success;
+  const v = s && (s.distance_std || s.distance_duration || s.box_surface), e = tableThr(t, "success.dist_m");
+  if (!v || !v.threshold_label) return { kind, unavailable: "this report holds no default verdict for it" };
+  const basis = e ? e.basis : "basis not recorded";
+  return { kind, success: v.success, label: v.threshold_label + " (" + basis + ")", closest: v.closest_gap_m === null ? null : v.closest_gap_m * 100, under: v.n_frames_under_threshold, n: v.n_window_frames,
+    margin: v.margin_m === null ? null : v.margin_m * 100 };
+}
+const defaultText = (d) => (!d ? "no default threshold for this metric" : d.unavailable ? "default verdict: " + d.unavailable
+  : "default: " + (d.success ? "yes" : "no") + " " + d.label + "; " + (d.closest === null ? "no finite gap in the window" : "closest " + d.closest.toFixed(2) + " cm, " + d.under + " of " + d.n + " window frames under, margin " + sgn(d.margin, (v) => v.toFixed(2)) + " cm")
+    + (d.kind === "other" ? " [the default hug rule measures the wrist to the partner's torso, not this line's quantity]" : ""));
+// everything for one line and one run: the reader's own detail and the tool's default (used by the card below and by the exports)
+function lineDetails(ty, x, key) {
+  const doc = linesDoc(ty), k = doc.rules.findIndex((r) => r.metric === key);
+  if (k < 0) return null;
+  const t = ty.id === x.run.t.header.scenario ? x.run.t : { ...x.run.t, header: { ...x.run.t.header, scenario: ty.id } }, col = x.run.t.columns[x.run.col];
+  const rule = doc.rules[k], cell = RulesCore.evaluate(doc, t).rows[k].cells[x.run.col];
+  return { rule, cell, yours: cell.status === "not evaluated" ? null : readerCloseness(x.run.t, rule, col, cell), def: defaultVerdict(x.run.t, col, key) };
+}
 // Every threshold the shown report used, with its value, basis (guess / reported / observed / calibrated), source and origin (shipped default or your value). From the report's
 // meta.thresholds; a physics run adds the fall rules from its own block. An older report that recorded none says so.
 function thresholdsCard(t, physBlk) {
@@ -180,13 +230,16 @@ function targetsCard(ty, robots) {
   const open = (f) => () => { vw().frame = f; location.hash = "#viewer"; };
   return h("div", { class: "wcard" }, h("h2", { text: "Your passing targets" }),
     h("p", { role: "status", class: "mono", text: line }),
+    h("p", { class: "small muted", text: "Under each verdict: yours (closest value, window frames that meet your target, margin) and the tool's default threshold for the same run, labelled with its basis. The default is shown for comparison only: it never colours, orders or counts the runs." }),
     h("div", { class: "grid small muted", style }, h("span", { text: "Metric" }), h("span", { text: "Target" }), h("span", { text: "Hard limit" }), ...live.map((x) => h("span", { text: candName(x.tl.method) + " (Viewer " + (x.i + 1) + ")" }))),
     doc.rules.map((rule, k) => { const m = rows0[rule.metric];
       return h("div", { class: "grid row", style }, h("span", { text: m ? displayName(m) : rule.metric }),
         h("span", { text: RulesCore.WORDS[rule.must_be] + " " + fmt(rule.value.value) + (rule.value.unit ? " " + rule.value.unit : "") }),
         h("span", { text: rule.hard_limit ? "fails past " + fmt(rule.hard_limit.value) + " " + rule.hard_limit.unit : "none" }),
-        ...results.map(({ x, res }) => { const c = res.rows[k].cells[x.run.col], u = rule.value.unit ? " " + rule.value.unit : "";
+        ...results.map(({ x, res }) => { const c = res.rows[k].cells[x.run.col], u = rule.value.unit ? " " + rule.value.unit : "", dt = lineDetails(ty, x, rule.metric);
           return h("span", {}, statusChip(c), " ", c.status === "not evaluated" ? null : h("span", { class: "mono", text: fmt(c.value) + u }),
+            dt && dt.yours ? h("div", { class: "small muted", "data-kind": "yours" }, "yours: " + closenessText(dt.yours, u)) : null,
+            h("div", { class: "small muted", "data-kind": "default" }, defaultText(dt && dt.def)),
             c.worst_frame !== undefined ? h("div", { class: "small" }, "worst " + fmt(c.worst_value) + u + " at frame " + c.worst_frame + " ", h("button", { class: "small", onclick: open(c.worst_frame), "aria-label": "Open the Viewer at frame " + c.worst_frame + " (" + candName(x.tl.method) + ", " + (m ? displayName(m) : rule.metric) + ")" }, "Open at frame " + c.worst_frame)) : null); })); }));
 }
 function renderResults() {

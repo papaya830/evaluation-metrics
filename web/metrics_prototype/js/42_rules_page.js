@@ -59,6 +59,48 @@ function stepApplies(ty, r, t, live) {
     r.msg ? h("p", { class: "small", role: "alert", text: r.msg }) : null, count);
 }
 
+// ---- the fall rule (physics runs): the reader picks InteractionBench's rule A, the PDF's rule C or their own, the way they set a hand-gap line --------------------------------
+// Live on this page: the choice, its numbers, the basis chips and the exported thresholds file. NOT live: the fall time and the "after a fall" marks (and every number computed before or
+// after the fall): they are made from the simulator's recorded states, which the page does not hold, so they update when the report is rerun with the exported file.
+const allPhysBlocks = () => (DEMO && DEMO.physics ? Object.values(DEMO.physics).flatMap((m) => Object.values(m).flatMap((c) => Object.values(c))) : []);
+function fallMatches(f, b) {   // does this report's block already use the reader's rule?
+  const sel = b && b.fall && b.fall.rule_selected;
+  if (!sel) return f.rule === "A";
+  if (f.rule !== sel.rule) return false;
+  if (f.rule !== "custom") return true;
+  return Number(f.pelvis) === sel.values.pelvis_z_m && Number(f.min) === sel.values.min_duration_s && (f.force === "" ? sel.values.torso_force_n === null : Number(f.force) === sel.values.torso_force_n);
+}
+function fallRuleCard(ty) {
+  const f = st.fall, D = DATA.fall_defaults || { A: {}, C: {} }, b0 = allPhysBlocks()[0] || null, A = D.A, C = D.C;
+  const label = { A: "Rule A (default): InteractionBench's, pelvis below " + A.pelvis_z_m + " m for " + A.min_duration_s + " s", C: "Rule C: the PDF's (3.4), height error above " + C.height_error_m + " m or rotation above " + C.rotation_error_rad + " rad", custom: "My own rule" };
+  const errs = h("ul", { class: "errs", role: "alert" }), chips = h("div", { class: "small" }), status = h("div", { class: "small", role: "status" });
+  const mine = { basis: USER_BASIS.basis, basis_source: USER_BASIS.source, origin: { kind: "user", from: "Rules page" } };
+  const refresh = () => {
+    errs.replaceChildren(...fallErrors(f).map((x) => h("li", { text: x })));
+    const keys = f.rule === "A" ? ["fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s"] : f.rule === "C" ? ["fall.rule_c.height_error_m", "fall.rule_c.rotation_error_rad"] : [];
+    chips.replaceChildren(...(f.rule === "custom" ? [["pelvis height", f.pelvis, "m"], ["minimum time", f.min, "s"], ["floor-contact force", f.force, "N"]].filter(([, v]) => v !== "").flatMap(([n, v, u]) => [n + " " + v + " " + u + " ", basisChips(mine), "  "])
+      : keys.flatMap((k) => [k.replace(/^fall\./, "") + " " + (b0 && b0.thresholds && b0.thresholds[k] ? thrValue(b0.thresholds[k]) : "?") + " ", basisChips(b0 && b0.thresholds && b0.thresholds[k]), "  "])));
+    const same = fallMatches(f, b0), d = b0 && b0.fall && b0.fall.default_rule;
+    const nodes = [];
+    if (!b0) nodes.push("No physics runs are loaded in this page: the choice goes into the exported file only.");
+    else {
+      const sel = b0.fall.rule_selected;
+      nodes.push("In this report: first fall " + fmt(b0.fall.first_fall_time_s) + " s by rule " + (sel ? sel.rule + (sel.is_default ? "" : " (your rule)") : "A") + (d ? "; by the default rule A: " + fmt(d.first_fall_time_s) + " s." : "."), " ");
+      nodes.push(same ? "The numbers on this page were made with the rule you picked."
+        : [st_chip("todo", "needs a rerun", "the page cannot recompute a fall from the states it holds"), " The numbers on this page were made with a different rule. Updated live: your choice, its numbers, the basis chips and the exported file. Needs a rerun: the fall time, the AFTER A FALL marks and every number computed before or after the fall (whole-clip numbers do not change). Rerun the report with the file the Export button writes: evalkit report ... --thresholds thresholds_" + ty.id + ".yaml"]);
+    }
+    status.replaceChildren(...nodes.flat());
+  };
+  const num = (aria, key, unit) => h("div", { class: "fld" }, h("label", { text: aria }), h("input", { type: "number", min: 0, step: "any", value: f[key], "aria-label": aria, oninput: (e) => { f[key] = e.target.value; refresh(); } }), h("span", { class: "small muted", text: unit }));
+  refresh();
+  return h("div", { class: "wcard" }, h("h3", { text: "Fall rule (physics runs)" }),
+    h("p", { class: "small muted", text: "Which rule decides when a robot has fallen. The fall time and the AFTER A FALL marks follow it; the default rule A is always shown beside yours. Choosing never changes a number on this page by itself." }),
+    h("div", { class: "btns", role: "group", "aria-label": "Fall rule" }, ["A", "C", "custom"].map((k) => h("button", { "aria-pressed": String(f.rule === k), onclick: () => { f.rule = k; render(); } }, label[k]))),
+    f.rule === "custom" ? h("div", {}, num("Pelvis height (m)", "pelvis", "m: the pelvis below this height counts as down"), num("Minimum time below it (s)", "min", "s: how long it must stay below"),
+      num("Floor-contact force (N), optional", "force", "N: a pelvis or torso floor contact above this force also counts as a fall; leave empty to ignore floor contact")) : null,
+    chips, errs, status);
+}
+
 // ---- step 2: when the interaction is happening ------------------------------------------------------------------------------------
 // "Suggest": the largest gap between the human wrists inside the window the report found, rounded up to a whole cm. It is an observed number, not a rule.
 function suggestCm(t) {
