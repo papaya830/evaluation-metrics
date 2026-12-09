@@ -34,7 +34,7 @@ from .adapters import fk
 from .adapters.common import AdapterError
 from .adapters.ib import model_bundle_sha256, read_reference, sha256_file
 from .adapters.ib_outcome import check_identity, read_identity, read_outcome
-from .keypoints import AWD_ROLES, human_keypoints, robot_keypoints
+from .keypoints import AWD_ROLES, hand_point, human_keypoints, robot_keypoints
 from .metrics import physics as P
 from .metrics.interaction import awd
 from .scenarios.scenario import min_distance, pair_distance_series
@@ -257,6 +257,7 @@ def interaction_block(ref_clip, sim_clip, fall, kin_result, scn, cfg, ratio, n_t
         "window_frames_after_first_fall": int(w_after.sum()), "window_frames_before_first_fall": int(w_before.sum()),
         "first_fall_time_s": ft,
         "hand_gap_cm": {"definition": ("closest of the four wrist-link pairs" if scn.name == "hug" else "the scenario's contact pair") + " (robot link origins)",
+                        "measurement_point": hand_point(cfg)["short"], "measurement_point_detail": hand_point(cfg),
                         "frames": "observed window frames only (the kinematic reference over the same frames)",
                         "kinematic_reference_window_mean": _mean(g_ref[mask]),
                         "physics_window_mean": _mean(g_sim[mask]), "physics_window_mean_before_fall": _mean(g_sim[w_before]),
@@ -467,7 +468,7 @@ def _physics_one(r, b) -> str:
     g = it["hand_gap_cm"]
     out += ["", f"INTERACTION METRICS beside the fall time (first fall {_f(ft, 3, ' s')}; window {it['window_frames']} frames, "
                 f"{it.get('window_frames_observed', it['window_frames'])} with physics data, {it['window_frames_after_first_fall']} of them at or after the fall)",
-            f"  hand gap, {g['definition']}, window mean (cm):",
+            f"  hand gap, {g['definition']}, measured at the {g.get('measurement_point', 'point not recorded')}, window mean (cm):",
             f"     kinematic reference {_f(g['kinematic_reference_window_mean'], 1)} | physics output {_f(g['physics_window_mean'], 1)}"
             f" | before the fall {_f(g['physics_window_mean_before_fall'], 1)} | after the fall {_f(g['physics_window_mean_after_fall'], 1)}",
             f"     {g['mark'] or 'no window frame is after a fall'}"]

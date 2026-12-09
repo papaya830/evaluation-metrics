@@ -22,6 +22,7 @@ const orNull = (v) => (v === undefined ? null : v);
 // one physics viewer's measurements as CSV rows (46_export_core.js physicsCsv): what the physics results table shows, with the after-a-fall and coverage notes
 function physicsRows(x) {
   const b = x.phys, run = runMeta(x), f = b.fall, it = b.interaction, g = it.hand_gap_cm, tr = b.tracking, cf = b.contact_force, je = cf.joint_effort || {}, cov = b.source.coverage || {};
+  const gp = "measured at the " + (g.measurement_point || "point not recorded");   // where the robot's hand gap is measured, from the run's own report (kept in the note: the metric names are the CSV's keys)
   const r = (metric, unit, value, note) => ({ run, metric, unit, value: orNull(value), note: note || "" });
   const nAfter = orNull(tr.frames_after_first_fall), afterAll = nAfter ? "includes " + nAfter + " frames at or after the first fall" : "";
   const bff = tr.before_first_fall, effort = je.status === "available";
@@ -30,9 +31,9 @@ function physicsRows(x) {
     r("Frames with physics data", "frames", orNull(b.source.frames_observed) === null ? b.source.kept_frames : b.source.frames_observed, cov.note || "every frame of the clip"),
     r("First fall (either robot)", "s", f.first_fall_time_s, f.first_fall_time_s === null ? "no fall by rule A" : "frame " + f.first_fall_frame + "; rule: " + f.robot1.rule),
     ...["robot1", "robot2"].map((k, i) => r("Robot " + (i + 1) + " falls at", "s", f[k].time_s, f[k].fell ? "" : "never (rule A)")),
-    r("Hand gap, window mean, physics output", "cm", g.physics_window_mean, [g.mark, g.not_observed_mark].filter(Boolean).join("; ")),
-    r("Hand gap, window mean before the first fall, physics output", "cm", g.physics_window_mean_before_fall, ""),
-    r("Hand gap, window mean after the first fall, physics output", "cm", g.physics_window_mean_after_fall, g.physics_window_mean_after_fall === null ? "" : "measured after a fall"),
+    r("Hand gap, window mean, physics output", "cm", g.physics_window_mean, [g.mark, g.not_observed_mark, gp].filter(Boolean).join("; ")),
+    r("Hand gap, window mean before the first fall, physics output", "cm", g.physics_window_mean_before_fall, gp),
+    r("Hand gap, window mean after the first fall, physics output", "cm", g.physics_window_mean_after_fall, [g.physics_window_mean_after_fall === null ? "" : "measured after a fall", gp].filter(Boolean).join("; ")),
     ...["robot1", "robot2"].flatMap((k, i) => [
       r("MPJPE, all frames with physics data, robot " + (i + 1), "m", tr.all_frames[k].mpjpe_m, afterAll),
       r("MPJPE before the first fall, robot " + (i + 1), "m", bff && !bff.status ? bff[k].mpjpe_m : null, bff && bff.status ? "not available: " + bff.reason : bff ? "" : "no frame after a fall: see all frames"),

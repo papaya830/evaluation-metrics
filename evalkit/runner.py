@@ -15,7 +15,7 @@ from .geometry import estimate_height, height_ratio as _height_ratio
 from .hugdiag import (HAND_PAIRS, hand_gap_definitions, counted_class_depths, exclusion_sets, PAIR_CHOICES, hand_to_hand_min, hug_diagnostics, penetration_detail, series_stats,
                       torso_center_distance, wrist_pair_distances)
 from .keypoints import (AWD_ROLES, DEFAULT_HUMAN_KEYPOINTS, HUMAN_FOOT_JOINTS, ROLES, check_human_keypoints,
-                        human_keypoints, robot_keypoints)
+                        hand_point, human_keypoints, robot_keypoints)
 from .metrics.interaction import (DEFAULT_F1_TAUS_M, awd, contact_f1_by_tau, hand_gap, jpe,
                                   wrist_in_torso_share)
 from .metrics.kinematic import (DEFAULT_CONTACT_TOLERANCE_CM, DEFAULT_THETA_M_S,
@@ -238,10 +238,12 @@ def run_clip(clip, scn, cfg, *, floor_height: float = 0.0, theta: float = DEFAUL
             inwin["f1"] = contact_f1_by_tau(d_h, d_r, f1_taus, mask)
         if wants("hand_gap", "in_window"):
             inwin["hand_gap"] = hand_gap(d_r, d_h, mask, hold)
+            inwin["hand_gap"]["measurement_point"] = hand_point(cfg)["short"]
         if wants("hand_gap", "in_window") and any(q.b == "torso" for q in pairs):
             dc_h = min_distance(pair_distance_series(pairs, h1, h2, *box, torso_distance="center"))
             dc_r = min_distance(pair_distance_series(pairs, r1, r2, *box, depth_scale=ratio, torso_distance="center"))
             inwin["hand_gap_torso_center"] = hand_gap(dc_r, dc_h, mask, hold)
+            inwin["hand_gap_torso_center"]["measurement_point"] = hand_point(cfg)["short"]
             inwin["hand_gap_torso_center"]["note"] = ("distance to the torso box centre; 'hand_gap' above is to the "
                                                       "box surface. Source definition unverified: both reported")
         if wants("success", "in_window") and scn.success["type"] != "none":
@@ -309,7 +311,7 @@ def run_clip(clip, scn, cfg, *, floor_height: float = 0.0, theta: float = DEFAUL
             "torso_margin_m": scn.torso_margin_m,
             "hand_offset_m": {k: list(v) for k, v in cfg.hand_offset_m.items()},
             "human_keypoint_check": kcheck, "keypoint_profile": cfg.keypoint_profile,
-            "keypoint_links": dict(cfg.keypoints),
+            "keypoint_links": dict(cfg.keypoints), "hand_gap_point": hand_point(cfg),
             "provenance": prov,
         },
         "scenario": ana.to_dict(),

@@ -100,6 +100,9 @@ const numNA = (v) => (v === null || v === undefined ? "n/a" : fmt(v));   // a va
 // joint effort: a measurement only when the simulation declared per-tick receipts; otherwise the reason
 const effortText = (je) => (!je ? "not reported" : je.status === "available" ? "clamped share " + numNA(je.clamped_fraction[0]) + " / " + numNA(je.clamped_fraction[1]) + "; peak measured " + numNA(je.peak_measured_nm[0]) + " / " + numNA(je.peak_measured_nm[1]) + " N m"
   : "not available: " + je.reason);
+// where the robot's hand gap is measured ("wrist origin", "palm point", ...), from the run's own report; "point not recorded" for an older report
+const gapPoint = (g) => (g && g.measurement_point) || "point not recorded";
+const gapPoints = (blocks) => { const s = [...new Set(blocks.map((b) => gapPoint(b.interaction.hand_gap_cm)))]; return s.length === 1 ? s[0] : "mixed: " + s.join(" / "); };
 function physicsCard(tl) {
   const b = physBlock(tl), s = b.source, f = b.fall, tr = b.tracking, cf = b.contact_force, g = b.interaction.hand_gap_cm, ft = f.first_fall_time_s, ff = f.first_fall_frame;
   const cov = s.coverage || {};
@@ -114,7 +117,7 @@ function physicsCard(tl) {
     sec("Fall"), line("Robot 1 " + fell("robot1") + "; robot 2 " + fell("robot2") + ". First fall: " + (ft === null ? "none" : fmt(ft) + " s = frame " + ff + " of " + s.kept_frames) + ". Rule: " + f.robot1.rule),
     line("Pelvis height of robot 1 at 0, 0.1 … 1.0 s (m): " + Object.values(f.robot1.pelvis_m_first_second).map(numNA).join(" ") + " · robot 2: " + Object.values(f.robot2.pelvis_m_first_second).map(numNA).join(" ")),
     sec("Interaction metric beside the fall time"),
-    line("Hand gap, window mean (cm): kinematic reference " + numNA(g.kinematic_reference_window_mean) + " · physics output " + numNA(g.physics_window_mean) + " · before the fall " + numNA(g.physics_window_mean_before_fall) + " · after the fall " + numNA(g.physics_window_mean_after_fall)),
+    line("Hand gap, window mean (cm), robot measured at the " + gapPoint(g) + ": kinematic reference " +numNA(g.kinematic_reference_window_mean) + " · physics output " + numNA(g.physics_window_mean) + " · before the fall " + numNA(g.physics_window_mean_before_fall) + " · after the fall " + numNA(g.physics_window_mean_after_fall)),
     g.mark ? h("p", { class: "small", style: "color:#b3261e;font-weight:600", text: g.mark }) : null,
     g.not_observed_mark ? h("p", { class: "small", style: "color:#b3261e;font-weight:600", text: g.not_observed_mark }) : null,
     sec("Tracking error against the reference (m, rad)"), tr.all_frames_after_a_fall ? line(tr.all_frames_after_a_fall) : null,
@@ -144,9 +147,9 @@ function physicsResults() {
     row("Frames with physics data", frames),
     row("First fall (either robot)", (b) => (b.fall.first_fall_time_s === null ? "none" : fmt(b.fall.first_fall_time_s) + " s = frame " + b.fall.first_fall_frame), true),
     row("Robot 1 falls at", (b) => (b.fall.robot1.fell ? fmt(b.fall.robot1.time_s) + " s" : "never")), row("Robot 2 falls at", (b) => (b.fall.robot2.fell ? fmt(b.fall.robot2.time_s) + " s" : "never")),
-    row("Hand gap, window mean, kinematic reference (cm)", (b) => numNA(b.interaction.hand_gap_cm.kinematic_reference_window_mean)),
-    row("Hand gap, window mean, physics output (cm)", (b) => numNA(b.interaction.hand_gap_cm.physics_window_mean) + after(b, b.interaction.hand_gap_cm.physics_window_mean) + (b.interaction.hand_gap_cm.mark ? " — " + b.interaction.hand_gap_cm.mark : "")),
-    row("Hand gap before the fall (cm)", (b) => numNA(b.interaction.hand_gap_cm.physics_window_mean_before_fall)),
+    row("Hand gap, window mean, kinematic reference (cm) [" + gapPoints(B) + "]", (b) => numNA(b.interaction.hand_gap_cm.kinematic_reference_window_mean)),
+    row("Hand gap, window mean, physics output (cm) [" + gapPoints(B) + "]", (b) => numNA(b.interaction.hand_gap_cm.physics_window_mean) + after(b, b.interaction.hand_gap_cm.physics_window_mean) + (b.interaction.hand_gap_cm.mark ? " — " + b.interaction.hand_gap_cm.mark : "")),
+    row("Hand gap before the fall (cm) [" + gapPoints(B) + "]", (b) => numNA(b.interaction.hand_gap_cm.physics_window_mean_before_fall)),
     row("MPJPE, all frames (m), robot 1 / robot 2", (b) => numNA(b.tracking.all_frames.robot1.mpjpe_m) + " / " + numNA(b.tracking.all_frames.robot2.mpjpe_m) + allFell(b)),
     row("MPJPE before the first fall (m), robot 1 / robot 2", (b) => (b.tracking.before_first_fall && !b.tracking.before_first_fall.status ? numNA(b.tracking.before_first_fall.robot1.mpjpe_m) + " / " + numNA(b.tracking.before_first_fall.robot2.mpjpe_m) : "n/a")),
     row("Global position error, all frames (m), robot 1 / robot 2", (b) => numNA(b.tracking.all_frames.robot1.global_position_error_m) + " / " + numNA(b.tracking.all_frames.robot2.global_position_error_m) + allFell(b)),

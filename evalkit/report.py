@@ -122,15 +122,34 @@ def _f1_cell(res, scope, tau="tau_0.35") -> str:
     return f1_cell_text(f)
 
 
+def _point(runs) -> str:
+    """The hand-gap measurement point the runs of one table share ('wrist origin', 'palm point', ...), from meta.hand_gap_point; 'mixed' when they
+    differ and 'point not recorded' for a report made before it was recorded."""
+    pts = {(get(r.result, "meta", "hand_gap_point", "short", default=None) or "point not recorded") for r in runs}
+    return pts.pop() if len(pts) == 1 else "mixed"
+
+
+def _closeness_text(v) -> str:
+    """'at default threshold 0.3 m; closest 30.19 cm, 0 of 74 window frames under, margin -0.19 cm' (from the success block's added fields)."""
+    if not v or "threshold_label" not in v:
+        return ""
+    if v.get("closest_gap_m") is None:
+        return f"{v['threshold_label']}; no finite gap in the window"
+    return (f"{v['threshold_label']}; closest {v['closest_gap_m'] * 100:.2f} cm, {v['n_frames_under_threshold']} of {v['n_window_frames']} "
+            f"window frames under, margin {v['margin_m'] * 100:+.2f} cm")
+
+
 def _success_cell(res) -> str:
     s = get(res, "in_window", "success", default=None)
     if not s:
         return "n/a"
     if "distance_std" in s:
-        return f"dist-std {fmt(s['distance_std']['success'])}, pos-std {fmt(s['position_std']['success'])}"
+        extra = _closeness_text(s["distance_std"])
+        return f"dist-std {fmt(s['distance_std']['success'])}, pos-std {fmt(s['position_std']['success'])}" + (f" ({extra})" if extra else "")
     if "distance_duration" in s:
         return f"distance-duration {fmt(s['distance_duration']['success'])}"
-    return f"surface {fmt(s['box_surface']['success'])}, centre {fmt(s['torso_center']['success'])}"
+    extra = _closeness_text(s["box_surface"])
+    return f"surface {fmt(s['box_surface']['success'])}, centre {fmt(s['torso_center']['success'])}" + (f" ({extra})" if extra else "")
 
 
 def _table(title: str, header: list, rows: list) -> str:
@@ -205,9 +224,10 @@ def summary_table(runs, primary: str = PRIMARY_PROFILE) -> str:
             "F1 cells are value (n_contact_frames/n_frames); 'degenerate' replaces the value when n_contact_frames is 0 or all frames (an "
             "always-touching robot would also score 1.0); whole = whole clip, win = inside the human contact window; penetration = max depth "
             "of the true sole, worse robot; HAND GAP columns: hug = min over the four wrist pairs, handshake = right-right; wrist-link and hand-body "
-            "origins are two labelled definitions, NEITHER is a palm point (details: HAND GAP DEFINITIONS; the PDF wrist definition is secondary)",
-            ["variant", "source", "wrist-to-box gap m (win)", "hand-to-hand gap m (win) [wrist link, min4, hug only]",
-             "hand-to-hand gap m (human-closest) [wrist link, min4, hug only]",
+            f"origins are two labelled definitions, NEITHER is a palm point (details: HAND GAP DEFINITIONS; the PDF wrist definition is secondary). "
+            f"Hand gap measured at the robot's {_point(P)} (human: SMPL wrist joint)",
+            ["variant", "source", f"wrist-to-box gap m (win) [{_point(P)}]", f"hand-to-hand gap m (win) [{_point(P)}, min4, hug only]",
+             f"hand-to-hand gap m (human-closest) [{_point(P)}, min4, hug only]",
              "HAND GAP m (win) WRIST-link origin", "HAND GAP m (win) HAND-BODY (rubber_hand) origin",
              "HAND GAP m (human-closest) WRIST link", "HAND GAP m (human-closest) HAND body", "pen. max cm",
              "wrist-in-torso (win)", "F1@0.2 whole", "F1@0.35 whole", "F1@0.5 whole", "F1@0.2 win", "F1@0.35 win", "F1@0.5 win",
@@ -344,10 +364,10 @@ def hug_diagnostics_text(runs, existing: dict = None, primary: str = PRIMARY_PRO
                          f"{_cm(h['robot_closest_whole_clip']['gap_m'])} @ {h['robot_closest_whole_clip']['t_s']:.2f} s",
                          *[fmt(ex.get(k), 2) if ex else "n/a" for k in ("mean_abs_err_cm", "contact_t_s", "contact_human_gap_cm",
                                                                        "contact_human_gap_scaled_cm", "contact_robot_gap_cm")]])
-        out.append(_table("H4. HAND-TO-HAND GAP (min over LL, RR, LR, RL wrist pairs; wrist link origins), cm unless stated. "
+        out.append(_table(f"H4. HAND-TO-HAND GAP (min over LL, RR, LR, RL wrist pairs; measured at the {_point(P)}), cm unless stated. "
                           "First column is the existing wrist-to-BOX gap in m (win), labelled as such. Last five columns are the existing metrics.json "
                           "hand_gap (REPORTED, definition not verified; its n_samples is small)",
-                          ["variant", "wrist-to-box gap m (win)", "hand-to-hand robot mean (win)", "|robot - scaled human| (win)",
+                          ["variant", f"wrist-to-box gap m (win) [{_point(P)}]", f"hand-to-hand robot mean (win) [{_point(P)}]", "|robot - scaled human| (win)",
                            "|robot - human| (win)", "human-closest t s", "human gap", "human gap x ratio", "robot gap (at human-closest)",
                            "robot closest in clip (cm @ s)",
                            "json mean_abs_err_cm", "json contact_t_s", "json human gap cm", "json human gap scaled cm", "json robot gap cm"], rows))
@@ -475,7 +495,7 @@ def comparison_tables(runs, primary: str = PRIMARY_PROFILE) -> str:
         out.append("=" * 110 + f"\n{head}\n" + "=" * 110)
         out.append(_table(
             f"A. IN-WINDOW (human contact window)   profile: {primary}   scope: in_window",
-            ["variant", "wrist-to-box gap mean m", "wrist-to-box gap hold m", "|gap-human| m", "wrist-in-torso robot", "(human)", "success", "F1@0.35 in-window"],
+            ["variant", f"wrist-to-box gap mean m [{_point(P)}]", f"wrist-to-box gap hold m [{_point(P)}]", "|gap-human| m", "wrist-in-torso robot", "(human)", "success", "F1@0.35 in-window"],
             [[variant_display(r.variant), fmt(get(r.result, "in_window", "hand_gap", "in_window", "robot_mean_m")),
               fmt(get(r.result, "in_window", "hand_gap", "hold", "robot_mean_m")),
               fmt(get(r.result, "in_window", "hand_gap", "in_window", "abs_error_vs_human_mean_m")),
@@ -525,7 +545,7 @@ def comparison_tables(runs, primary: str = PRIMARY_PROFILE) -> str:
         if S:
             out.append(_table(
                 "E. PROFILE SENSITIVITY (secondary rows): the same metrics under each keypoint profile",
-                ["variant", "profile", "AWD cross m", "hand gap mean m (in-window)", "F1@0.35 whole (n)", "PDF wrist F1@0.2 (n)", "wrist-in-torso", "success"],
+                ["variant", "profile", "AWD cross m", f"hand gap mean m (in-window) [{_point(P)}]", "F1@0.35 whole (n)", "PDF wrist F1@0.2 (n)", "wrist-in-torso", "success"],
                 [[variant_display(r.variant), r.profile + (" (primary)" if r.profile == primary else ""),
                   fmt(get(r.result, "whole_clip", "awd", "awd_cross_m")),
                   fmt(get(r.result, "in_window", "hand_gap", "in_window", "robot_mean_m")),
