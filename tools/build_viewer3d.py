@@ -2,11 +2,11 @@
 
 Writes <out>/ (index.html, index.wasm, index.pck, ...) with the replay and the robot mesh baked into the package.
 Everything it makes goes to <out>; nothing is written into either repo. <out> must not exist. Needs (not installed by this tool):
-  - a Python with mujoco, trimesh, scipy, numpy (the experiment venv: ~/evalmet/viewer_experiment/venv)
+  - a Python with mujoco, trimesh, scipy, numpy (pip install -e ".[ib-web]")
   - Godot 4.4.1 and its single-threaded web template: --godot, --web-template web_nothreads_release.zip (or the legacy --templates-home DIR, a folder
     whose godot/export_templates/4.4.1.stable holds them); both are checked (tools/ib_godot.py) before anything is built
   - InteractionBench checked out read-only: --ib-repo (copied; the copy is patched in Python, no Unix `patch` needed)
-  - the converted clip data/common/<clip>_<method>.npz (local, gitignored) and the G1 MJCF (--model; the old developer default path is used only when it exists)
+  - the converted clip data/common/<clip>_<method>.npz (local, gitignored) and the G1 MJCF (--model, required)
 Usage: python tools/build_viewer3d.py --godot GODOT --web-template web_nothreads_release.zip --ib-repo DIR --model g1_mocap_29dof.xml --out site/viewer3d_377_gmr
 """
 from __future__ import annotations
@@ -22,8 +22,6 @@ ROOT = Path(__file__).resolve().parents[1]
 THIRD = ROOT / "third_party" / "ib_viewer"
 sys.path.insert(0, str(ROOT / "tools"))
 import ib_godot as GW  # noqa: E402
-
-LEGACY_G1_XML = Path.home() / "isaac/GMR/assets/unitree_g1/g1_mocap_29dof.xml"   # the original developer's layout; used only when --model is not given and it exists
 
 
 def write_replay(npz: Path, work: Path, g1_xml: Path) -> int:
@@ -75,9 +73,11 @@ def main(argv=None) -> int:
     npz = Path(a.npz_dir) / f"{a.clip}_{a.method}.npz"
     if not npz.is_file():
         raise SystemExit(f"no converted clip: {npz}")
-    g1_xml = Path(a.model) if a.model else LEGACY_G1_XML
+    if not a.model:
+        raise SystemExit("give --model (the G1 MJCF, g1_mocap_29dof.xml)")
+    g1_xml = Path(a.model)
     if not g1_xml.is_file():
-        raise SystemExit(f"model not found: {g1_xml}; pass --model")
+        raise SystemExit(f"model not found: {g1_xml}")
     if not (a.web_template or a.templates_home):
         raise SystemExit(f"give --web-template (the {GW.TEMPLATE_NAME} of the Godot {GW.PINNED_GODOT} export templates)")
     src = Path(a.ib_repo) / "integrations" / "godot"

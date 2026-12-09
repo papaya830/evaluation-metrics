@@ -1,6 +1,6 @@
 """Rules -> Viewer the way a reader goes, in a real browser, on a page built from the local runs (needs a built page being served, Playwright and a Chrome; skipped otherwise).
 
-    IB_LINES_PAGE=http://127.0.0.1:8781/index.html [IB_CHROME=/usr/bin/google-chrome] [IB_RUNS=~/evalmet/ib_runs] pytest tests/test_rules_to_viewer_browser.py
+    IB_LINES_PAGE=http://127.0.0.1:<port>/index.html [IB_CHROME=<Chrome program>] IB_RUNS=<folder with manifest.json> pytest tests/test_rules_to_viewer_browser.py
 
 Every test starts on the Rules page, walks to the last step and presses "Next: open in Viewer" (it never loads the Viewer URL directly). Checks: the button opens the Viewer
 without a page error; both 3D panes are ready, the frame counter in the captions, the slider and the status line is not negative and agrees, the "Show hand gap on the clip"
@@ -15,7 +15,7 @@ import pytest
 
 PAGE = os.environ.get("IB_LINES_PAGE")
 CHROME = os.environ.get("IB_CHROME", "/usr/bin/google-chrome")
-IB_RUNS = Path(os.environ.get("IB_RUNS", "~/evalmet/ib_runs")).expanduser()
+IB_RUNS = Path(os.environ.get("IB_RUNS", "IB_RUNS-is-not-set")).expanduser()
 pw = pytest.importorskip("playwright.async_api", reason="needs playwright")
 pytestmark = pytest.mark.skipif(not PAGE or not Path(CHROME).is_file() or not (IB_RUNS / "manifest.json").is_file(), reason="needs IB_LINES_PAGE (a served page), Chrome and the local runs")
 ARGS = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]

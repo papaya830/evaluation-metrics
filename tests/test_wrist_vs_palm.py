@@ -5,7 +5,7 @@ wrist origin, inside the hand mesh). The palm variant below adds it as a derived
 mechanism) and maps the wrist keypoint roles to it; nothing in evalkit is changed and no threshold is touched.
 
 Made-up fixtures check the geometry and the direction of the effect. The real runs (clips 377 and 1137, GMR and OmniRetarget) are read only from a local
-folder (IB_RUNS, default ~/evalmet/ib_runs) and the tests skip without it; they assert that the unchanged (wrist) run reproduces the saved report and that the
+folder (IB_RUNS, a required setting) and the tests skip without it; they assert that the unchanged (wrist) run reproduces the saved report and that the
 palm moves a gap by at most the two offsets (triangle inequality). They do not assert what the palm result is: that is reported, not tested.
 """
 import dataclasses
@@ -26,7 +26,7 @@ from evalkit.scenarios.windows import handshake_success
 from test_adapters import MINI_XML, N_DOF
 
 ROOT = Path(__file__).resolve().parents[1]
-IB_RUNS = Path(os.environ.get("IB_RUNS", "~/evalmet/ib_runs")).expanduser()
+IB_RUNS = Path(os.environ.get("IB_RUNS", "IB_RUNS-is-not-set")).expanduser()
 PALM_M = (0.08, 0.0, 0.0)                     # the MJCF's own palm site, in the wrist_yaw_link frame
 HAND_END_M = (0.15, 0.02, 0.0)                # far end of the hand collision capsule (right hand; the left hand mirrors y): an upper bracket, not the palm
 

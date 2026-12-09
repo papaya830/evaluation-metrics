@@ -19,7 +19,7 @@ import mujoco  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
-G1_XML = Path.home() / "isaac/GMR/assets/unitree_g1/g1_mocap_29dof.xml"
+G1_XML = Path(os.environ.get("G1_XML", "G1_XML-is-not-set"))     # required: the G1 MJCF (g1_mocap_29dof.xml)
 RUNS = {"377": ("gmr", "omni"), "1137": ("gmr", "omni")}
 SIZE = (480, 270)
 HUMAN_PARENT = [-1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 12, 13, 14, 16, 17, 18, 19]    # SMPL 22-joint tree
@@ -28,6 +28,8 @@ CAM = dict(distance=3.0, azimuth=180.0, elevation=-8.0, lookat_z=0.75)
 
 
 def build_model():
+    if not G1_XML.is_file():
+        raise SystemExit(f"set G1_XML to the G1 MJCF (g1_mocap_29dof.xml); not found: {G1_XML}")
     spec = mujoco.MjSpec.from_file(str(G1_XML))
     spec.attach(mujoco.MjSpec.from_file(str(G1_XML)), prefix="r2_", frame=spec.worldbody.add_frame())
     spec.visual.global_.offwidth, spec.visual.global_.offheight = max(SIZE[0], 640), max(SIZE[1], 480)

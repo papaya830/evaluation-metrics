@@ -1,6 +1,6 @@
 """The independent recomputation (tests/independent_ib.py) against evalkit's physics report, and the fall rules A (InteractionBench's) and C (the PDF's).
 
-Small made-up fixtures run everywhere. The eight real runs are checked only when the local run folder exists (IB_RUNS, default ~/evalmet/ib_runs:
+Small made-up fixtures run everywhere. The eight real runs are checked only when the local run folder exists (IB_RUNS, a required setting: the folder that holds manifest.json, the run folders and reports/<clip>/report.json;
 manifest.json, the outcome folders it lists and reports/<clip>/report.json); otherwise those tests skip. No motion data is read into or written to git.
 """
 import json
@@ -21,7 +21,7 @@ from test_ib_adapter import MODEL, resync, write_fixture
 from test_ib_physics import FALL_S, kin_result, write_outcome
 
 ROOT = Path(__file__).resolve().parents[1]
-IB_RUNS = Path(os.environ.get("IB_RUNS", "~/evalmet/ib_runs")).expanduser()
+IB_RUNS = Path(os.environ.get("IB_RUNS", "IB_RUNS-is-not-set")).expanduser()
 
 
 # ---------------------------------------------------------------------------------------------- the independent functions, by hand

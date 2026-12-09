@@ -3,7 +3,7 @@
 Reads  : $RU/<clip>/<name>/video.mp4   with name in gmr_kin, omni_kin, gmr_pd, omni_pd
 Writes : $OUT/<example>.mp4 (2x2 for hug and handshake, side by side for dance)
 Labels : drawn as PNGs with PIL and overlaid, so ffmpeg needs no font or drawtext.
-Run in the evalkit conda env:  python make_composites2.py   (OUT=<dir> to choose the output folder)
+Run in the evalkit conda env:  python make_composites2.py   (RU=<renders folder> and OUT=<output folder> are required)
 Reads videos only. Never touches npz or pkl.
 """
 import datetime
@@ -16,8 +16,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-RU = Path(os.environ.get("RU", Path.home() / "isaac/interhuman/render_unified"))
-OUT = Path(os.environ.get("OUT", Path.home() / "evalmet/demo"))
+RU = Path(os.environ.get("RU", "RU-is-not-set"))      # required: the folder of the unified renders
+OUT = Path(os.environ.get("OUT", "OUT-is-not-set"))   # required: the output folder
 try:
     import imageio_ffmpeg
     _DEFAULT_FF = imageio_ffmpeg.get_ffmpeg_exe()

@@ -1,6 +1,6 @@
 """The distance line in a real browser, on a page built from the local runs (needs a built page being served, Playwright and a Chrome; skipped otherwise).
 
-    IB_LINES_PAGE=http://127.0.0.1:8781/index.html [IB_CHROME=/usr/bin/google-chrome] [IB_RUNS=~/evalmet/ib_runs] pytest tests/test_viewer_lines_browser.py
+    IB_LINES_PAGE=http://127.0.0.1:<port>/index.html [IB_CHROME=<Chrome program>] IB_RUNS=<folder with manifest.json> pytest tests/test_viewer_lines_browser.py
 
 Checks, for clips 377 and 1137 and for the kinematic and the physics pane: both panes start with the line on; at the first frame, the window's first and last frames, the
 clip's worst frame, the last frame and the frames around the first fall, the label equals the chart value and the number under the pane; the endpoints equal the wrist
@@ -19,7 +19,7 @@ import pytest
 
 PAGE = os.environ.get("IB_LINES_PAGE")
 CHROME = os.environ.get("IB_CHROME", "/usr/bin/google-chrome")
-IB_RUNS = Path(os.environ.get("IB_RUNS", "~/evalmet/ib_runs")).expanduser()
+IB_RUNS = Path(os.environ.get("IB_RUNS", "IB_RUNS-is-not-set")).expanduser()
 pw = pytest.importorskip("playwright.async_api", reason="needs playwright")
 pytestmark = pytest.mark.skipif(not PAGE or not Path(CHROME).is_file() or not (IB_RUNS / "manifest.json").is_file(), reason="needs IB_LINES_PAGE (a served page), Chrome and the local runs")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))

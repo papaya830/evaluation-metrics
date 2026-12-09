@@ -16,7 +16,7 @@ Usage:
   python plot_metrics.py results.csv --variants gmr,omni              # keep only these variants
   python plot_metrics.py --demo --out demo_charts/            # synthetic DEMO data only
   python plot_metrics.py long.csv --layout panels --variants gmr,omni \
-      --reports-dir results --pd-root ~/isaac/interhuman/runs_fixed --out charts/
+      --reports-dir results --pd-root <runs_fixed folder> --out charts/
       # one panel per metric, fixed variant slots, scenario header, physics group from pd_on/physics_stats.json
 """
 import argparse

@@ -3,8 +3,8 @@ length in cm, from the poses of the replay frame being shown.
 
 * what the build writes from the model (measure.json: wrist bodies, palm sites and their offsets), always runs;
 * the patched viewer itself, run natively with Godot headless (`--measure SPEC --measure-dump` prints the measurement of every frame): distances, the closest hug pair,
-  the palm point, the label text against the page's fmt(), the after-the-fall mark. These need the InteractionBench checkout and a Godot 4.4.1 executable (IB_REPO /
-  GODOT, or the usual places) and skip without them;
+  the palm point, the label text against the page's fmt(), the after-the-fall mark. These need the InteractionBench checkout and a Godot 4.4.1 executable (IB_REPO and
+  GODOT, both required settings) and skip without them;
 * the label against the evaluator's own series for the same replay frames, on a made-up clip, and on the local real runs (IB_RUNS) when present.
 """
 import json
@@ -25,9 +25,9 @@ import ib_godot as GW  # noqa: E402
 
 PATCH = ROOT / "third_party" / "ib_viewer" / "viewer.patch"
 WEB = ROOT / "web" / "metrics_prototype"
-IB_REPO = Path(os.environ.get("IB_REPO", "~/IB-retarget/InteractionBench")).expanduser()
-GODOT = Path(os.environ.get("GODOT", "~/evalmet/viewer_experiment/godot_bin/Godot_v4.4.1-stable_linux.x86_64")).expanduser()
-IB_RUNS = Path(os.environ.get("IB_RUNS", "~/evalmet/ib_runs")).expanduser()
+IB_REPO = Path(os.environ.get("IB_REPO", "IB_REPO-is-not-set")).expanduser()
+GODOT = Path(os.environ.get("GODOT", "GODOT-is-not-set")).expanduser()
+IB_RUNS = Path(os.environ.get("IB_RUNS", "IB_RUNS-is-not-set")).expanduser()
 needs_godot = pytest.mark.skipif(not (GODOT.is_file() and (IB_REPO / "integrations" / "godot" / "viewer.gd").is_file()),
                                  reason="needs the InteractionBench checkout (IB_REPO) and a Godot 4.4.1 executable (GODOT)")
 LEFT, RIGHT = "left_wrist_yaw_link", "right_wrist_yaw_link"
