@@ -46,6 +46,9 @@ def report_fields(records, tables) -> None:
             trig = {k: sc[k] for k in TRIGGER_KEYS if k in sc}
             if trig:
                 t["trigger"] = trig
+            hp = (runs[0]["result"].get("meta") or {}).get("hand_gap_point")
+            if hp:
+                t["hand_gap_point"] = hp                                 # where the report measured the hand gap: the viewer's distance line is drawn at the same point
             th = (runs[0]["result"].get("meta") or {}).get("thresholds")
             if th:
                 t["thresholds"] = th                                     # basis and origin of every threshold the report used (evalkit.thresholds)

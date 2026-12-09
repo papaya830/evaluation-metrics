@@ -40,6 +40,18 @@ function fallKeysFor(b) {
   return ["fall.rule", "fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s"];
 }
 
+// ---- the viewer's distance line: what the page tells the Godot viewer (window.ibViewer.setMeasure), pure so a test can run it ----------------------------------
+// The point is the one the report measured at (meta.hand_gap_point): "wrist origin" -> wrist, "palm point" -> palm, anything else (a hand body) has no line. The reader's target is
+// drawn as a neutral tick; only the reader's own target is ever used, never the tool's default verdict. The label is rounded the way the chart's stored series is.
+const measurePointOf = (short) => (short === "wrist origin" ? "wrist" : short === "palm point" ? "palm" : null);
+const seriesDecimals = (vals) => Math.min(6, Math.max(0, ...(vals || []).map((v) => { const s = String(v), i = s.indexOf("."); return i < 0 || /e/i.test(s) ? 0 : s.length - i - 1; })));
+const readerThresholdCm = (lim) => (lim && lim.src === "your passing target" ? lim.cm : null);
+const nn = (v) => (v === undefined || v === null ? null : v);
+function measureConfig(o) {
+  return { show: !!o.show && nn(o.point) !== null, scenario: o.scenario === "hug" ? "hug" : "handshake", point: o.point || "wrist", threshold_cm: nn(o.thresholdCm), fall_frame: nn(o.fallFrame),
+    round_decimals: seriesDecimals(o.vals) };
+}
+
 // ---- thresholds: the basis and the origin the report recorded for each threshold (meta.thresholds, attached to the table as table.thresholds by evalkit/page_data.py) ----
 // A value is shown the way evalkit.thresholds.format_value writes it (30.0 -> "30"); the metric -> thresholds table is DATA.threshold_map, the one in evalkit.thresholds.
 const fmtThr = (v) => (Array.isArray(v) ? "[" + v.map(fmtThr).join(", ") + "]" : typeof v === "number" && Number.isInteger(v) ? String(v) : String(v));
@@ -89,5 +101,5 @@ function phaseAt(t, wins) {
 }
 const sharedFrames = (share, W) => Math.floor((share * W + 99) / 100);   // rounded UP: "at least" the share
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { panelOf, phaseAt, fmt, HEADLINE, CONFIG, sharedFrames, describeThresholds, thrValue, originText };
+  module.exports = { panelOf, phaseAt, fmt, HEADLINE, CONFIG, sharedFrames, describeThresholds, thrValue, originText, measureConfig, measurePointOf, seriesDecimals, readerThresholdCm };
 }

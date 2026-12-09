@@ -39,8 +39,9 @@ function demoGap(x, f) {   // draw the gap of this pane's run at frame f
 }
 // ---- the embedded InteractionBench viewer (third_party/ib_viewer), DEMO.viewer3d = {method, replays: {clip: {mode: replay name}}, runs: {clip: {n_frames, fps}}, caption} ----
 // A pane is an iframe of the viewer build with ?replay=<name>; the page's frame counter stays in charge: demoFrames(f) sends every frame to it (window.ibViewer.seek)
-// and the viewer's own controls are hidden. The hand-gap line cannot be drawn over this view, so the gap of the current frame is written next to it, from the same
-// series the charts use. A physics pane (Brian's simulator run) says AFTER A FALL from the first fall on. If the viewer does not report ready within V3_WAIT_MS
+// and the viewer's own controls are hidden. The hand-gap line is drawn by the viewer itself (a neutral 3D line between the two wrists with its length in cm; the page
+// tells it which pair, which point and the reader's target through window.ibViewer.setMeasure), and the gap of the current frame is also written under the pane, from the
+// same series the charts use: the two are the same number. A physics pane (Brian's simulator run) says AFTER A FALL from the first fall on. If the viewer does not report ready within V3_WAIT_MS
 // (build missing, served from file://, no WebGL) the pane falls back to the rendered frames when there are some, else to a note.
 const V3_WAIT_MS = 15000;
 const v3Name = (tl) => {   // the replay of this viewer: V.replays[clip][method][mode] (Brian's build), or V.replays[clip][mode] with V.method (the single-run build)
@@ -62,7 +63,10 @@ function demoPane(tl, i, color) {
   const cap = h("p", { class: "small muted", text: "Loading the 3D viewer…" }), gap = h("p", { class: "mono", "aria-live": "off" });
   const box = h("div", { style: "border:3px solid " + color + ";border-radius:6px;overflow:hidden;line-height:0" }, frame);
   const wrap = h("div", {}, box, cap, gap, label ? h("p", { class: "small", style: "color:#b3261e;margin:2px 0", text: label }) : null);
-  const x = { tl, c, s, lim, stats, frame, cap, gap, fallFrame, phys, ready: false, reported: null, sent: null };
+  // the distance line of the viewer: drawn at the point the report measured at, between the same wrists the chart uses
+  const run = phys ? null : runOf(tl), short = phys ? phys.interaction.hand_gap_cm.measurement_point : run && run.t.hand_gap_point && run.t.hand_gap_point.short;
+  const meas = { short: short || "point not recorded", point: measurePointOf(short), scenario: tl.type, vals: s ? s.vals : [], fallFrame };
+  const x = { tl, c, s, lim, stats, frame, cap, gap, fallFrame, phys, meas, ready: false, reported: null, sent: null, measureSent: null, canLine: null };
   x.timer = setTimeout(() => {
     if (x.ready) return;
     const fb = frameInfo(tl) ? framesPane(tl, i, color) : h("p", { class: "small", role: "status", text: "The 3D viewer did not start. It needs the page served by `evalkit serve` (not file://) and WebGL." });
@@ -76,14 +80,29 @@ window.addEventListener("message", (e) => {
   if (!d || (d.type !== "ib-ready" && d.type !== "ib-frame")) return;
   const x = (ui.v3 || []).find((y) => y.frame.contentWindow === e.source);
   if (!x) return;
-  if (d.type === "ib-ready") { x.ready = true; clearTimeout(x.timer); x.sent = null; demoFrames(Math.round(vw().frame)); return; }
+  if (d.type === "ib-ready") {
+    x.ready = true; clearTimeout(x.timer); x.sent = null; x.measureSent = null;
+    try { const info = JSON.parse(x.frame.contentWindow.ibViewer.measureInfo()); x.canLine = !!info.available && (x.meas.point !== "palm" || !!info.palm); } catch (err) { x.canLine = false; }   // an older build has no line
+    demoFrames(Math.round(vw().frame)); return;
+  }
   x.reported = d.frame;
   v3Caption(x, Math.round(vw().frame));
 });
+// tell the viewer what to draw: shown or hidden, which pair, which point, the reader's target (a neutral tick), the fall frame (the label says "after the fall"), how the chart rounds
+function v3Measure(x) {
+  if (!x.ready || !x.canLine) return;
+  const cfg = JSON.stringify(measureConfig({ ...x.meas, show: vw().showGap, thresholdCm: x.s ? readerThresholdCm(gapLimit(x.s.cv, typeById(x.tl.type))) : null }));
+  if (cfg === x.measureSent) return;
+  x.measureSent = cfg;
+  try { x.frame.contentWindow.ibViewer.setMeasure(cfg); } catch (err) { x.canLine = false; }
+}
+const pairWords = (type) => (type === "hug" ? "the closest of the four wrist pairs" : "right wrist to right wrist");
 function v3Caption(x, f) {
   const n = x.c.n_frames, last = f > n - 1, p = x.phys;
   x.cap.textContent = (tileRun(x.tl) ? tileRun(x.tl) + " · " : "") + x.c.kind + " · " + n + " frames at " + x.c.fps.toFixed(2) + " fps · " + (last ? "run ended at frame " + (n - 1) : "frame " + f)
-    + (x.ready ? " · the viewer shows frame " + x.reported : "") + (x.fallFrame !== null && x.fallFrame !== undefined ? " · first fall " + fmt(p.fall.first_fall_time_s) + " s = frame " + x.fallFrame : "");
+    + (x.ready ? " · the viewer shows frame " + x.reported : "")
+    + (x.meas.point === null ? " · no distance line: the report measured at the " + x.meas.short : x.canLine === false ? " · this viewer build has no distance line" : x.canLine && vw().showGap ? " · distance line: " + pairWords(x.tl.type) + " at the " + x.meas.short : "")
+    + (x.fallFrame !== null && x.fallFrame !== undefined ? " · first fall " + fmt(p.fall.first_fall_time_s) + " s = frame " + x.fallFrame : "");
 }
 function v3Gap(x, f) {   // the hand-gap value of this frame, with the same flagged / worst / past-the-limit wording as the line on the JPEG panes; a physics pane adds AFTER A FALL
   const k = Math.min(f, x.c.n_frames - 1), v = x.s && x.s.vals[k];
@@ -172,7 +191,7 @@ function demoFrames(f) {   // called by vsync: every viewer shows the same frame
   for (const x of ui.v3 || []) {
     const k = Math.min(f, x.c.n_frames - 1);
     if (x.ready && x.sent !== k) { x.sent = k; try { x.frame.contentWindow.ibViewer.seek(k); } catch (e) { x.ready = false; } }
-    v3Caption(x, f); v3Gap(x, f);
+    v3Measure(x); v3Caption(x, f); v3Gap(x, f);
   }
   for (const x of ui.imgs || []) {
     const fi = Math.min(f, x.c.n_frames - 1);
