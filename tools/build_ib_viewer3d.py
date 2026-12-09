@@ -2,42 +2,38 @@
 reference and one replay per outcome (controller).
 
 Replays (replay.v1 JSON, names <clip>_<method>_kinematic and <clip>_<method>_<controller>, method = ib_<retargeter>) are written at the page's frames: the reference's every `stride`-th sample
-(stride from the reference rate and the human's ~30 Hz, as the adapter does), the physics run at the sampled tick nearest to each of those times.
+(stride from the reference rate and the human's ~30 Hz, as the adapter does), the physics run at its sampled state nearest to each of those times
+(evalkit.ib_physics.align_samples: only a state within half the outcome's sampling interval of the frame, so the last frame may use the last state when
+it lies at most half an interval after it, never further). The page shows whole clips, so an outcome that ends before its reference (a terminated or
+shorter run: a kept frame more than half an interval after its last state) is REFUSED here with the coverage in the message, instead of being padded with its last pose;
+`evalkit report` reports such a run on the frames it observed. A physics replay's execution_status is the outcome's own (completed or terminated).
 Reference poses are MuJoCo forward kinematics of its qpos; physics poses are the outcome's own `body_poses`. Tick i = page frame i, time_s = i / fps.
+Before anything is built the manifest's lineage is checked (tools/ib_manifest.verify): reference, model bundle, human import and outcomes must belong together.
 The page picks one with <iframe src="viewer3d/index.html?replay=NAME">. Everything goes to <out> (must not exist); nothing is written into either repo.
-Needs (not installed by this tool): a Python with mujoco, trimesh, scipy, numpy; Godot 4.4.1 and its single-threaded web templates; InteractionBench checked out.
-Usage: <venv>/bin/python tools/build_ib_viewer3d.py --godot GODOT --templates-home DIR --ib-repo DIR --manifest ib_runs/manifest.json --out site/ib_viewer3d
+Needs (not installed by this tool): this Python with mujoco, trimesh, scipy, numpy (pip install -e ".[ib-web]"); Godot 4.4.1 and its single-threaded web
+template web_nothreads_release.zip; an InteractionBench checkout (read only: integrations/godot is copied and the copy is patched).
+Usage: python tools/build_ib_viewer3d.py --godot GODOT --web-template web_nothreads_release.zip --ib-repo DIR --manifest ib_runs/manifest.json --out site/ib_viewer3d
+       (--templates-home DIR, the old XDG layout <DIR>/godot/export_templates/4.4.1.stable/, still works in place of --web-template; --check: checks only)
 """
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import shutil
 import sqlite3
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 THIRD = ROOT / "third_party" / "ib_viewer"
-HUMAN_FPS = 30.0
-PRESET = """[preset.0]
-name="Web"
-platform="Web"
-runnable=true
-export_filter="all_resources"
-include_filter="*.json,*.bin"
-export_path="{out}/index.html"
+for _p in (ROOT, ROOT / "tools"):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+import ib_godot as GW  # noqa: E402
 
-[preset.0.options]
-variant/extensions_support=false
-variant/thread_support=false
-vram_texture_compression/for_desktop=true
-html/canvas_resize_policy=2
-html/focus_canvas_on_start=true
-"""
+HUMAN_FPS = 30.0
+REPLAY_HEAD = {"schema": "interactionbench.replay.v1", "coordinates": "right_handed_z_up_metres", "pose_layout": "xyz_qw_qx_qy_qz"}
 
 
 def mesh_bodies(model, group: int):
@@ -48,9 +44,9 @@ def mesh_bodies(model, group: int):
 
 
 def kept_times(reference: Path):
-    """(times_ns of the kept frames, page fps, stride, actor ids): every `stride`-th sample of the reference, stride from its rate and the human's ~30 Hz."""
+    """(reference doc, kept sample indices, times_ns of the kept frames, page fps, stride): every `stride`-th sample of the reference."""
     import numpy as np
-    ref = json.loads(reference.read_text())
+    ref = json.loads(Path(reference).read_text(encoding="utf-8"))
     times = np.asarray(ref["times_ns"], dtype=np.int64)
     fps_native = 1e9 / float(np.median(np.diff(times)))
     stride = max(1, int(round(fps_native / HUMAN_FPS)))
@@ -75,68 +71,130 @@ def reference_frames(ref, idx, fps, model, ids, names):
     return frames
 
 
-def outcome_frames(outcome: Path, t_keep, fps, actors, names):
-    """The outcome's own body_poses at the sampled tick nearest to each kept time."""
+def outcome_frames(outcome: Path, t_keep_ns, fps, actors, names, label: str = ""):
+    """(frames, execution status): the outcome's own body_poses at its sampled state nearest to each kept time. Refuses (SystemExit) an outcome
+    that does not cover every kept frame (each within half its sampling interval of a state) or whose sampling is too coarse: the page shows whole
+    clips and never pads a run with its last pose beyond that half-interval tolerance."""
     import numpy as np
-    con = sqlite3.connect(f"file:{(outcome / 'run.sqlite3').resolve()}?mode=ro&immutable=1", uri=True)
-    dt = int(json.loads(con.execute("select manifest from run").fetchone()[0])["timestep_ns"])
-    rows = con.execute("select tick, state from step where state is not null order by tick").fetchall()
-    con.close()
-    st_t = np.array([r[0] * dt for r in rows], dtype=np.int64)
+    from evalkit.adapters.common import AdapterError
+    from evalkit.adapters.ib_outcome import sqlite_ro_uri
+    from evalkit.ib_physics import align_samples
+    con = sqlite3.connect(sqlite_ro_uri(Path(outcome) / "run.sqlite3"), uri=True)
+    try:
+        res = con.execute("select result from run where id = 1").fetchone()[0]
+        status = (json.loads(res) if res else {}).get("status")
+        rows = con.execute("select tick, state from step where state is not null order by tick").fetchall()
+    finally:
+        con.close()
+    if status not in ("completed", "terminated"):
+        raise SystemExit(f"{label} {outcome}: the trial is not finalized as completed or terminated (status {status!r})")
+    states = [json.loads(r[1]) for r in rows]
+    try:
+        al = align_samples(np.asarray(t_keep_ns, dtype=np.float64) / 1e9, [float(s["time_s"]) for s in states], fps)
+    except AdapterError as e:
+        raise SystemExit(f"{label} {outcome}: {e}")
+    if not al["complete"]:
+        raise SystemExit(f"{label} {outcome}: the outcome ({status}) has states up to {al['last_sample_s']:.3f} s, its reference runs to {al['reference_end_s']:.3f} s; "
+                         f"it covers frames 0..{al['frames_observed'] - 1} of {al['frames_total']}. The page shows whole clips only and does not pad a run past "
+                         "its end: remove this outcome from the manifest (list it under \"missing\" with the reason) and use `evalkit report --ib-outcome` for it")
     frames = []
-    for i, t in enumerate(t_keep):
-        s = json.loads(rows[int(np.abs(st_t - t).argmin())][1])
+    for i, j in enumerate(al["sample_index"]):
+        s = states[int(j)]
         frames.append({"tick": i, "time_s": i / fps, "actors": {f"r{m + 1}": {"body_poses": {n: s["actors"][a]["body_poses"][n] for n in names}} for m, a in enumerate(actors)}})
-    return frames
+    return frames, status
+
+
+def resolve_template(a) -> Path:
+    if a.web_template:
+        return Path(a.web_template).expanduser()
+    if a.templates_home:
+        return GW.legacy_template(a.templates_home)
+    raise SystemExit(f"give --web-template (the {GW.TEMPLATE_NAME} of the Godot {GW.PINNED_GODOT} export templates)")
+
+
+def preflight(a, man=None) -> dict:
+    """Everything that can be checked before writing: Godot version, the web template, the viewer source and the exact patch (dry run on the
+    checkout's file, nothing written), the output folder, the lineage of the manifest's runs. SystemExit with the reason on the first failure."""
+    import ib_manifest
+    out = Path(a.out).resolve()
+    if out.exists():
+        raise SystemExit(f"refusing to overwrite {out}")
+    try:
+        exe, version = GW.check_godot(a.godot)
+        tpl = GW.check_web_template(resolve_template(a))
+    except GW.GodotError as e:
+        raise SystemExit(str(e))
+    src = Path(a.ib_repo).expanduser() / "integrations" / "godot"
+    if not (src / "viewer.gd").is_file():
+        raise SystemExit(f"{src}: no viewer.gd; --ib-repo must be an InteractionBench checkout (the viewer comes from integrations/godot)")
+    try:
+        notes = GW.apply_patch(THIRD / "viewer.patch", src, strip=3, dry_run=True)
+    except GW.PatchError as e:
+        raise SystemExit(str(e))
+    man = man or ib_manifest.load(a.manifest)
+    lineage = ib_manifest.verify(man)
+    return {"godot": exe, "godot_version": version, "template": Path(tpl["path"]), "viewer_source": src, "patch_notes": notes, "manifest": man, "lineage": lineage}
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--manifest", required=True, help="ib_runs/manifest.json (see tools/ib_manifest.py)")
     ap.add_argument("--mesh-group", type=int, default=2, help="MJCF geom group that holds the visual meshes (the mjlab G1: 2)")
-    ap.add_argument("--godot", required=True)
-    ap.add_argument("--templates-home", required=True)
+    ap.add_argument("--godot", required=True, help="the Godot 4.4.1 executable (macOS: the Godot.app bundle also works; Windows: the _console.exe)")
+    ap.add_argument("--web-template", help=f"path to {GW.TEMPLATE_NAME} of the Godot {GW.PINNED_GODOT} export templates")
+    ap.add_argument("--templates-home", help="LEGACY: an XDG data folder holding godot/export_templates/4.4.1.stable/ (use --web-template)")
     ap.add_argument("--ib-repo", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--check", action="store_true", help="run the checks only; write nothing")
     a = ap.parse_args(argv)
-    out = Path(a.out).resolve()
-    if out.exists():
-        raise SystemExit(f"refusing to overwrite {out}")
-    sys.path.insert(0, str(THIRD))
+    pf = preflight(a)
+    for n in pf["patch_notes"]:
+        print(f"note: viewer.patch {n}")
+    print(f"checks passed: Godot {pf['godot_version']}, template {pf['template']}, viewer {pf['viewer_source']}, "
+          f"{len(pf['lineage'])} runs with verified lineage")
+    if a.check:
+        return 0
     import mujoco
+    sys.path.insert(0, str(THIRD))
     import visuals
-    import ib_manifest
-    man = ib_manifest.load(a.manifest)
+    from evalkit.adapters.ib import model_bundle_sha256
+    man, out = pf["manifest"], Path(a.out).resolve()
     with tempfile.TemporaryDirectory(prefix="ib_viewer_build_") as tmp:
         work = Path(tmp) / "project"
-        shutil.copytree(Path(a.ib_repo) / "integrations" / "godot", work)
-        subprocess.run(["patch", "-p3", "-d", str(work), "-i", str(THIRD / "viewer.patch")], check=True, capture_output=True)
+        shutil.copytree(pf["viewer_source"], work)
+        try:
+            GW.apply_patch(THIRD / "viewer.patch", work, strip=3)                       # the COPY is patched; the checkout is never written
+        except GW.PatchError as e:
+            raise SystemExit(str(e))
         visuals.GROUP = a.mesh_group
         model_xml = man["runs"][0]["model"]
+        bundle = model_bundle_sha256(model_xml)[0]
         visuals.export(model_xml, work / "g1.bin")
         model = mujoco.MjModel.from_xml_path(str(model_xml))
         ids, names = mesh_bodies(model, a.mesh_group)
-        meta = {"replays": {}, "runs": {}}
-        head = {"schema": "interactionbench.replay.v1", "execution_status": "completed", "coordinates": "right_handed_z_up_metres", "pose_layout": "xyz_qw_qx_qy_qz"}
+        meta = {"replays": {}, "runs": {}, "status": {}}
         for r in man["runs"]:
-            if r["model"].read_bytes() != model_xml.read_bytes():
-                raise SystemExit(f"clip {r['clip']} {r['retargeter']}: its model differs from the first run's; one mesh file serves every replay")
+            if model_bundle_sha256(r["model"])[0] != bundle:
+                raise SystemExit(f"clip {r['clip']} {r['retargeter']}: its model bundle differs from the first run's; one mesh file serves every replay")
             ref, idx, t_keep, fps, stride = kept_times(r["reference"])
             actors = sorted(ref["actors"])
-            one = {"kinematic": reference_frames(ref, idx, fps, model, ids, names),
-                   **{ctl: outcome_frames(d, t_keep, fps, actors, names) for ctl, d in r["outcomes"].items()}}
-            for mode, frames in one.items():
+            # the kinematic reference is not an execution: it is the whole reference, so the replay is complete
+            one = {"kinematic": (reference_frames(ref, idx, fps, model, ids, names), "completed")}
+            for ctl, d in r["outcomes"].items():
+                one[ctl] = outcome_frames(d, t_keep, fps, actors, names, f"clip {r['clip']} {r['retargeter']} controller {ctl}:")
+            for mode, (frames, status) in one.items():
                 name = f"{r['clip']}_{r['method']}_{mode}"
-                (work / f"{name}.json").write_text(json.dumps({**head, "run_id": name, "frames": frames}), encoding="utf-8")
+                (work / f"{name}.json").write_text(json.dumps({**REPLAY_HEAD, "run_id": name, "execution_status": status, "frames": frames}), encoding="utf-8")
                 meta["replays"].setdefault(r["clip"], {}).setdefault(r["method"], {})[mode] = name
+                meta["status"][name] = status
             prev = meta["runs"].setdefault(r["clip"], {"n_frames": len(idx), "fps": fps})
             if prev["n_frames"] != len(idx):
                 raise SystemExit(f"clip {r['clip']}: the retargeters' runs have different frame counts ({prev['n_frames']} and {len(idx)})")
         out.mkdir(parents=True)
-        (work / "export_presets.cfg").write_text(PRESET.format(out=out), encoding="utf-8")
-        env = {**os.environ, "XDG_DATA_HOME": str(Path(a.templates_home).resolve())}
-        for cmd in (["--import"], ["--export-release", "Web"]):
-            subprocess.run([a.godot, "--headless", "--path", str(work), *cmd], check=True, env=env, capture_output=True)
+        try:
+            GW.export_web(pf["godot"], work, out, pf["template"])
+        except GW.GodotError as e:
+            raise SystemExit(str(e))
     shutil.copy(THIRD / "LICENSE", out / "LICENSE-InteractionBench")
     (out / "viewer3d.json").write_text(json.dumps(meta), encoding="utf-8")
     print(f"wrote {out}: {sum(len(m) for c in meta['replays'].values() for m in c.values())} replays")

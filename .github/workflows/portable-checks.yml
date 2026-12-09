@@ -1,0 +1,71 @@
+# Portable checks of the source-checkout workflow on Linux, macOS and Windows. What runs here is synthetic only: no Godot, no web template download,
+# no InteractionBench checkout, no motion or model assets. It checks the launcher's check-only mode, the strict Python patch, Godot preset escaping,
+# the Godot / template checks (with stand-ins), paths with spaces, the InteractionBench evaluator (lineage, coverage, contacts, effort) and the
+# Results-tab export under Node. It does NOT build or run the Godot web viewer; that needs the private inputs (see README).
+name: portable checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    name: portable / ${{ matrix.os }} / py${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.10", "3.13"]
+    env:
+      PYTHONUTF8: "1"        # the page tests read the UTF-8 page sources; tools/ib_demo.py sets the same for its own steps
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: install (base + dev + the web-build extra)
+        run: python -m pip install -e ".[dev,ib-web]"
+      - name: launcher check-only mode fails cleanly on missing inputs and writes nothing
+        shell: bash
+        run: |
+          python tools/ib_demo.py --help > /dev/null
+          set +e
+          python tools/ib_demo.py check --manifest "missing dir/manifest.json" --work "work dir" --ib-repo "no ib" --godot "no godot" --web-template "none.zip"
+          rc=$?
+          set -e
+          test "$rc" -eq 1
+          test ! -e "work dir"
+      - name: portable build, patch, path and evaluator tests
+        run: python -m pytest -q -rs tests/test_portable_build.py tests/test_ib_adapter.py tests/test_ib_physics.py tests/test_ib_page.py tests/test_physics_export_page.py tests/test_results_page.py
+
+  full-suite:
+    name: full suite / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    # Windows is informative only: the rest of the evaluator has not been qualified on Windows yet, and its failures must not hide the portable job's result.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      PYTHONUTF8: "1"
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: python -m pip install -e ".[dev,ib-web]"
+      - run: python -m pytest -q -rs

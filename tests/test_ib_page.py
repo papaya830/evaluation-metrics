@@ -35,9 +35,47 @@ def test_refuses_a_series_that_is_not_the_exported_curve():
         P.with_physics_curves(curves(), {"ib_gmr": {"pd": physics([1.0] * 4, [10.0] * 4)}})
 
 
+def test_an_outcome_that_ended_before_the_clip_is_refused_with_its_coverage():
+    p = physics([1.0] * 2, [10.0, 9.0])
+    p["source"] = {"run_id": "r9", "coverage": {"complete": False, "frames_observed": 2, "frames_total": 5, "last_sample_s": 0.05, "reference_end_s": 0.133,
+                                                "execution_status": "terminated"}}
+    with pytest.raises(SystemExit, match=r"r9 \(terminated\) has physics data for frames 0..1 of 5.*whole clips only"):
+        P.with_physics_curves(curves(), {"ib_gmr": {"pd": p}})
+
+
 def test_compact_drops_the_series_only():
     p = physics([1.0] * 5, [2.0] * 5)
     assert "series_cm" not in P.compact(p)["interaction"] and "series_cm" in p["interaction"] and P.compact(p)["fall"] == p["fall"]
+
+
+def import_folder(folder: Path, addon) -> Path:
+    """An import folder holding only a made-up import-receipt.json (addon None: the receipt names no add-on)."""
+    folder.mkdir(parents=True)
+    rc = {"schema": "interactionbench.motion-import.v1", "status": "complete", "outputs": {}, **({"addon": addon} if addon is not None else {})}
+    (folder / "import-receipt.json").write_text(json.dumps(rc))
+    return folder
+
+
+def test_human_provenance_is_read_per_run_from_its_receipt(tmp_path):
+    stand = import_folder(tmp_path / "stand", {"name": "STAND-IN: python smplx 0.1.28 (not the Blender add-on)"})
+    named = import_folder(tmp_path / "named", {"module": "smplx_blender_addon", "version": "1.2"})
+    none = import_folder(tmp_path / "none", None)
+    run = lambda clip, rid, imp: {"clip": clip, "retargeter": rid, "method": "ib_" + rid, "import": imp}
+    h = P.human_provenance({"runs": [run("377", "gmr", stand), run("377", "omni", stand)]})                  # every run a stand-in: the warning stays
+    assert h["label"] == "human: stand-in SMPL-X, provisional" and "stand-in SMPL-X extraction" in h["banner"] and "provisional, not final" in h["banner"]
+    assert all("stand-in" in v and "provisional" in v for v in h["runs"]["377"].values())
+    h = P.human_provenance({"runs": [run("377", "gmr", named), run("377", "omni", named)]})                  # a named add-on: as recorded, never "final"
+    assert h["label"] == "human: SMPL-X import by smplx_blender_addon 1.2 (import receipt)" and "smplx_blender_addon 1.2" in h["banner"]
+    assert not any(w in (h["label"] + h["banner"] + json.dumps(h["runs"])).lower() for w in ("stand-in smpl-x", "provisional", "final"))
+    h = P.human_provenance({"runs": [run("377", "gmr", none)]})                                              # no record: unknown, not a stand-in
+    assert "unknown" in h["label"] and "unknown" in h["banner"] and "unknown" in h["runs"]["377"]["ib_gmr"]
+    assert not any(w in (h["label"] + h["banner"]).lower() for w in ("stand-in", "provisional", "final"))
+    h = P.human_provenance({"runs": [run("377", "gmr", stand), run("377", "omni", named), run("1137", "gmr", none)]})   # mixed: per run, listed
+    assert "stand-in" in h["runs"]["377"]["ib_gmr"] and "smplx_blender_addon 1.2" in h["runs"]["377"]["ib_omni"] and "unknown" in h["runs"]["1137"]["ib_gmr"]
+    assert h["label"] == "human: sources differ between runs (see each viewer)"
+    for part in ("stand-in SMPL-X (provisional) for clip 377 GMR", "SMPL-X import by smplx_blender_addon 1.2 (as named in the receipt) for clip 377 OmniRetarget",
+                 "import tool not recorded (unknown) for clip 1137 GMR", "the stand-in runs are provisional"):
+        assert part in h["banner"], part
 
 
 def make_outcome(folder: Path, controller: str, ref_text: str):

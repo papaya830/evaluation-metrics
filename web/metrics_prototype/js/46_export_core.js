@@ -4,7 +4,10 @@
 // CSV files start with one "# Viewer n: ..." line per run, so every file says where its numbers come from (read with a "#" comment option, e.g. pandas comment="#").
 const csvCell = (x) => { const s = x === null || x === undefined ? "" : String(x); return /[",\n#]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 const csvLine = (cells) => cells.map(csvCell).join(",") + "\n";
-const runLine = (r) => "# Viewer " + r.viewer + ": source=" + r.source + "; type=" + r.type + "; clip=" + r.clip + "; method=" + r.method + "; mode=" + r.mode + "; policy=" + (r.policy || "none") + "\n";
+// a physics run (Brian's simulator output) also records which run and controller its numbers come from
+const RUN_IDS = [["run_id", "run_id"], ["retargeter", "retargeter"], ["controller", "controller"], ["status", "execution_status"]];
+const runLine = (r) => "# Viewer " + r.viewer + ": source=" + r.source + "; type=" + r.type + "; clip=" + r.clip + "; method=" + r.method + "; mode=" + r.mode + "; policy=" + (r.policy || "none")
+  + RUN_IDS.filter(([k]) => r[k] !== undefined && r[k] !== null).map(([k, label]) => "; " + label + "=" + r[k]).join("") + "\n";
 const runsHeader = (runs) => runs.map(runLine).join("");
 
 // like the table: one column pair (value, status) per run
@@ -19,6 +22,10 @@ function longCsv(runs, rows) {
 }
 // flags: [{run, metric, frame, time_s, value}]
 const flaggedCsv = (runs, flags) => runsHeader(runs) + csvLine(["viewer", "metric", "frame", "time_s", "value"]) + flags.map((f) => csvLine(["Viewer " + f.run.viewer, f.metric, f.frame, f.time_s, f.value])).join("");
+// physics results: one row per measurement per physics run, with the run's identity in every row. rows: [{run, metric, unit, value, note}];
+// value null = not available (the note says why), never 0
+const physicsCsv = (runs, rows) => runsHeader(runs) + csvLine(["viewer", "run_id", "retargeter", "controller", "execution_status", "clip", "method", "metric", "unit", "value", "note"])
+  + rows.map((w) => csvLine(["Viewer " + w.run.viewer, w.run.run_id, w.run.retargeter, w.run.controller, w.run.status, w.run.clip, w.run.method, w.metric, w.unit, w.value, w.note])).join("");
 
 // ---- ZIP, "stored" (no compression): enough for a handful of CSV / PNG / JSON files ----------------------------------------------------------
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -42,4 +49,4 @@ function zipStore(files) {
   return out;
 }
 
-if (typeof module !== "undefined" && module.exports) module.exports = { tableCsv, longCsv, flaggedCsv, zipStore, crc32 };
+if (typeof module !== "undefined" && module.exports) module.exports = { tableCsv, longCsv, flaggedCsv, physicsCsv, zipStore, crc32 };

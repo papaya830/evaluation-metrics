@@ -1,6 +1,11 @@
 """Build the page for Brian's results: clips 377 and 1137, his kinematic reference and his physics run in his viewer, driven by the page's frame counter,
-with the metrics of the reports made by `evalkit report --ib-outcome` (the physics_ib block), the first fall time marked on the hand-gap chart, and every
-label saying that the SMPL-X human is a stand-in and the results are provisional.
+with the metrics of the reports made by `evalkit report --ib-outcome` (the physics_ib block), the first fall time marked on the hand-gap chart, and labels
+that say where the human motion of each run comes from.
+
+Human provenance (human_provenance): read from each run's import receipt (evalkit.adapters.ib.human_import), never assumed. A receipt that marks the
+SMPL-X step as a stand-in gives "stand-in SMPL-X ..., provisional"; one that names the add-on gives that name, as recorded (not a check that it is the
+licensed add-on, so nothing is called final); one that names none gives "unknown". Each viewer, its caption and each physics card carry their own
+run's label; the banner and footer say the same for every run when all runs agree, and otherwise list which run is which.
 
 Choices on the page: Retargeting (the retargeters of the manifest) and Physics (none = kinematic, then one entry per controller). The names of the
 retargeter and the controller of every run are read from its saved metadata (tools/ib_manifest.py); a choice without data is disabled and says why.
@@ -26,12 +31,38 @@ import build_demo as BD  # noqa: E402
 import build_metrics_page as B  # noqa: E402
 import export_gap_curves as G  # noqa: E402
 import ib_manifest as M  # noqa: E402
+from evalkit.adapters.ib import read_receipt  # noqa: E402  (ib_manifest puts the repository on sys.path)
 
-LABEL = "stand-in SMPL-X, provisional"
-BANNER = "Brian's results (InteractionBench). The human motion comes from a stand-in SMPL-X extraction (python smplx instead of the Blender add-on): provisional, not final."
+HEAD = "Brian's results (InteractionBench). "
 TOL_CM = 0.01
 KIN_COLORS = ["#D85A30", "#378ADD", "#6b7280"]
 PHYS_COLORS = ["#8F6FD0", "#1D9E75", "#B07C2A", "#C0508F"]
+
+
+def human_provenance(man: dict) -> dict:
+    """{"runs": {clip: {method: label}}, "label": short page-wide label, "banner": banner text}, from each run's import receipt (module docstring)."""
+    runs, groups = {}, {}
+    for r in man["runs"]:
+        h = read_receipt(r["import"])["human"]
+        runs.setdefault(r["clip"], {})[r["method"]] = h["label"]
+        groups.setdefault((h["kind"], h["tool"] if h["kind"] == "recorded" else None), []).append(f"clip {r['clip']} {M.display(r['retargeter'])}")
+    if len(groups) == 1:
+        kind, tool = next(iter(groups))
+        if kind == "stand_in":
+            return {"runs": runs, "label": "human: stand-in SMPL-X, provisional",
+                    "banner": HEAD + "The human motion comes from a stand-in SMPL-X extraction (python smplx instead of the Blender add-on): provisional, not final."}
+        if kind == "recorded":
+            return {"runs": runs, "label": f"human: SMPL-X import by {tool} (import receipt)",
+                    "banner": HEAD + f"The human motion is the SMPL-X import by {tool}, as named in each run's import receipt (not marked as a stand-in)."}
+        return {"runs": runs, "label": "human: import tool not recorded (unknown)",
+                "banner": HEAD + "The import receipts do not record which tool extracted the human motion: its provenance is unknown."}
+    what = {"stand_in": lambda t: "stand-in SMPL-X (provisional)", "recorded": lambda t: f"SMPL-X import by {t} (as named in the receipt)",
+            "unknown": lambda t: "import tool not recorded (unknown)"}
+    parts = [f"{what[kind](tool)} for {', '.join(names)}" for (kind, tool), names in groups.items()]
+    stand_in = any(kind == "stand_in" for kind, _ in groups)
+    return {"runs": runs, "label": "human: sources differ between runs (see each viewer)",
+            "banner": HEAD + "The human motion does not come from one extraction: " + "; ".join(parts) + ". Each viewer and physics card names its own run's source"
+                      + ("; the stand-in runs are provisional." if stand_in else ".")}
 
 
 def physics_blocks(report: Path) -> dict:
@@ -50,6 +81,14 @@ def with_physics_curves(curves: dict, blocks: dict) -> dict:
         kin = cv["candidates"][method]
         for ctl, phys in per_ctl.items():
             ser = phys["interaction"]["series_cm"]
+            cov = (phys.get("source") or {}).get("coverage") or {}
+            if cov and not cov.get("complete", True):
+                # the page shows whole clips: a run that ended early (a frame more than half a sampling interval after its last state) is refused
+                # here, never padded with its last pose (evalkit.ib_physics docstring)
+                raise SystemExit(f"clip {cv['clip_id']} {method} controller {ctl}: the outcome {phys['source'].get('run_id')} ({cov.get('execution_status')}) has physics "
+                                 f"data for frames 0..{cov['frames_observed'] - 1} of {cov['frames_total']} (states up to {cov['last_sample_s']:.3f} s, the reference "
+                                 f"runs to {cov['reference_end_s']:.3f} s). The page shows whole clips only: remove this outcome from the manifest (list it under "
+                                 "\"missing\" with the reason); its report.txt / report.json hold its numbers over the observed frames")
             if len(ser["physics"]) != len(kin["values"]):
                 raise SystemExit(f"clip {cv['clip_id']}: the physics series has {len(ser['physics'])} frames, the kinematic curve {len(kin['values'])}")
             worst = max(abs(a - b) for a, b in zip(ser["kinematic_reference"], kin["values"]))
@@ -77,7 +116,7 @@ def main(argv=None) -> int:
     cfg = yaml.safe_load(BD.MANIFEST.read_text(encoding="utf-8"))
     man = M.load(a.manifest)
     work = Path(a.work)
-    v3 = json.loads((Path(a.viewer3d) / "viewer3d.json").read_text())
+    v3 = json.loads((Path(a.viewer3d) / "viewer3d.json").read_text(encoding="utf-8"))
     clips = list(dict.fromkeys(r["clip"] for r in man["runs"]))
     stamp = time.strftime("%m%d_%H%M%S")
     reports, curve_files, physics = [], [], {}
@@ -117,14 +156,16 @@ def main(argv=None) -> int:
     first = next(m for m in methods if any(v is None for v in choices[clips[0]][m].values()))
     first_ctl = next(c for c in man["controllers"] if choices[clips[0]][first][c] is None)
     keep = {k: cfg["clips"][k] for k in cfg["clips"] if cfg["clips"][k]["clip"] in clips}
+    human = human_provenance(man)
     demo = {**{k: cfg[k] for k in ("source", "hold_frames", "success_cm", "lines", "not_in_demo")}, "clips": keep, "frames": {}, "overlay": {},
             "viewer": {"methods": methods, "modes": ["kinematic", *man["controllers"]], "defaults": [f"{first}:kinematic", f"{first}:{first_ctl}"], "count": 2,
                        "method_label": "Retargeting", "mode_label": "Physics",
                        "method_names": {m: M.display(rid_of[m]) for m in methods}, "mode_names": {"kinematic": "None (kinematic)", **{c: M.display(c) for c in man["controllers"]}},
                        "names": names, "colors": colors, "chartLeft": 150},
             "choices": choices, "labels": names,
-            "viewer3d": {"replays": v3["replays"], "runs": v3["runs"], "caption": LABEL, "label": LABEL},
-            "physics": physics, "banner": BANNER, "footer": f"Brian's results: kinematic reference and physics runs, {LABEL}"}
+            # caption / label: the page-wide wording; human: each run's own (web/demo_page.js prefers it for that run's viewer and card)
+            "viewer3d": {"replays": v3["replays"], "runs": v3["runs"], "caption": human["label"], "label": human["label"], "human": human["runs"]},
+            "physics": physics, "banner": human["banner"], "footer": f"Brian's results: kinematic reference and physics runs, {human['label']}"}
     BD.finish(out, demo)
     print(f"wrote {out / 'index.html'}")
     return 0

@@ -5,13 +5,46 @@ const EXPORT_ITEMS = [["summary", "Metrics summary (CSV)", "One row per metric, 
   ["charts", "Charts (PNG)", "One image per chart, as shown on this page."],
   ["full", "Full results (report.json)", "The report.json records of these runs, embedded in the page when it was built, for scripts."],
   ["files", "Scenario and rules files", "The settings these numbers were scored with, so someone can rerun them."]];
+// shown only on a page with physics runs (Brian's results): the physics viewers' own numbers, never written into the kinematic files
+const PHYSICS_ITEM = ["physics", "Physics results (CSV)", "One row per measurement of each physics viewer, with its run id, retargeter and controller. Values measured after a fall are marked; a value that is not available is empty, with the reason."];
+const KINEMATIC_ITEMS = ["summary", "flagged", "charts"];   // these need a kinematic viewer
 
 function rs() {
-  if (!st.rs) st.rs = { on: null, open: false, inc: { summary: true, flagged: false, charts: false, full: false, files: false }, off: {}, layout: "table", msg: "" };
+  if (!st.rs) st.rs = { on: null, open: false, inc: { summary: true, flagged: false, charts: false, full: false, files: false, physics: true }, off: {}, layout: "table", msg: "" };
   return st.rs;
 }
 const robotRuns = () => shownTiles(vw()).map((tl, i) => ({ tl, i, run: runOf(tl) })).filter((x) => x.tl.kind === "robot" && !isPhysicsTile(x.tl));   // a physics viewer has no kinematic bars: its numbers are in the physics results below
-const runMeta = (x) => ({ viewer: x.i + 1, source: x.tl.src, type: x.tl.type, clip: x.tl.clip, method: x.tl.method, mode: x.tl.mode, policy: x.tl.policy });
+// The export has its own list: the kinematic viewers (as on the charts) AND the physics viewers that have results, so a page showing only physics viewers can still export them.
+const exportRuns = () => shownTiles(vw()).map((tl, i) => ({ tl, i, run: runOf(tl), phys: isPhysicsTile(tl) ? physBlock(tl) : null })).filter((x) => x.tl.kind === "robot" && (!isPhysicsTile(x.tl) || x.phys));
+const runMeta = (x) => ({ viewer: x.i + 1, source: x.tl.src, type: x.tl.type, clip: x.tl.clip, method: x.tl.method, mode: x.tl.mode, policy: x.tl.policy,
+  ...(x.phys ? { run_id: x.phys.source.run_id, retargeter: x.phys.source.retargeter, controller: x.phys.source.controller, status: x.phys.source.status } : {}) });
+const orNull = (v) => (v === undefined ? null : v);
+// one physics viewer's measurements as CSV rows (46_export_core.js physicsCsv): what the physics results table shows, with the after-a-fall and coverage notes
+function physicsRows(x) {
+  const b = x.phys, run = runMeta(x), f = b.fall, it = b.interaction, g = it.hand_gap_cm, tr = b.tracking, cf = b.contact_force, je = cf.joint_effort || {}, cov = b.source.coverage || {};
+  const r = (metric, unit, value, note) => ({ run, metric, unit, value: orNull(value), note: note || "" });
+  const nAfter = orNull(tr.frames_after_first_fall), afterAll = nAfter ? "includes " + nAfter + " frames at or after the first fall" : "";
+  const bff = tr.before_first_fall, effort = je.status === "available";
+  const effortWhy = effort ? "" : "not available: " + (je.reason || "the outcome holds no effort measurement");
+  return [
+    r("Frames with physics data", "frames", orNull(b.source.frames_observed) === null ? b.source.kept_frames : b.source.frames_observed, cov.note || "every frame of the clip"),
+    r("First fall (either robot)", "s", f.first_fall_time_s, f.first_fall_time_s === null ? "no fall by rule A" : "frame " + f.first_fall_frame + "; rule: " + f.robot1.rule),
+    ...["robot1", "robot2"].map((k, i) => r("Robot " + (i + 1) + " falls at", "s", f[k].time_s, f[k].fell ? "" : "never (rule A)")),
+    r("Hand gap, window mean, physics output", "cm", g.physics_window_mean, [g.mark, g.not_observed_mark].filter(Boolean).join("; ")),
+    r("Hand gap, window mean before the first fall, physics output", "cm", g.physics_window_mean_before_fall, ""),
+    r("Hand gap, window mean after the first fall, physics output", "cm", g.physics_window_mean_after_fall, g.physics_window_mean_after_fall === null ? "" : "measured after a fall"),
+    ...["robot1", "robot2"].flatMap((k, i) => [
+      r("MPJPE, all frames with physics data, robot " + (i + 1), "m", tr.all_frames[k].mpjpe_m, afterAll),
+      r("MPJPE before the first fall, robot " + (i + 1), "m", bff && !bff.status ? bff[k].mpjpe_m : null, bff && bff.status ? "not available: " + bff.reason : bff ? "" : "no frame after a fall: see all frames"),
+      r("Global position error, all frames with physics data, robot " + (i + 1), "m", tr.all_frames[k].global_position_error_m, afterAll),
+      r("Joint angle RMS, all frames with physics data, robot " + (i + 1), "rad", tr.all_frames[k].joint_angle_rms_rad, afterAll),
+      r("Ticks with floor contact, robot " + (i + 1), "ticks", cf[k].ticks_with_floor_contact, "of " + cf[k].ticks + " ticks"),
+      r("Floor net force peak, robot " + (i + 1), "N", cf[k].floor_net_force_peak_n, "vector sum of the floor contact forces"),
+      r("Joint effort clamped share, robot " + (i + 1), "fraction", effort ? je.clamped_fraction[i] : null, effortWhy),
+      r("Peak measured joint effort, robot " + (i + 1), "N m", effort ? je.peak_measured_nm[i] : null, effortWhy)]),
+    r("Ticks with robot-robot contact", "ticks", cf.robot_robot.ticks_with_contact, "counted from the contact rows, independent of the net force; " + (cf.count_resolution || "")),
+    r("Success on the physics output", "", null, "not available: " + it.success.physics.reason)];
+}
 
 // one chart per ticked metric: a bar per robot viewer (in the viewer's colour), scaled from zero to the larger of the bars and your line
 function resultPanels(robots, ty, rows) {
@@ -48,24 +81,29 @@ function pngOf(p, runs) {   // an image of one chart: title above, the runs belo
   });
 }
 
-// everything the export panel can produce for the chosen runs and ticks
+// everything the export panel can produce for the chosen runs and ticks. The kinematic files (summary, flagged frames, charts) list the kinematic viewers only;
+// the physics viewers go to their own file, so a physics run is never given the kinematic run's values.
 function exportModel(m) {
-  const sel = m.robots.filter((x) => !rs().off[x.i]), runs = sel.map(runMeta), s = summary(vw(), m.on);
-  const rows = s.groups.flatMap((g) => g.rows.map((row) => ({ group: g.title, metric: displayName(row), unit: unitText(row), line: s.lineText(row),
-    cells: sel.map((x) => { const c = s.cell(x, row); return { value: c.n, status: c.chip[1] }; }) })));
-  return { sel, runs, rows, s };
+  const sel = m.ex.filter((x) => !rs().off[x.i]), kin = sel.filter((x) => !x.phys), phys = sel.filter((x) => x.phys), runs = kin.map(runMeta), s = summary(vw(), m.on);
+  const rows = kin.length ? s.groups.flatMap((g) => g.rows.map((row) => ({ group: g.title, metric: displayName(row), unit: unitText(row), line: s.lineText(row),
+    cells: kin.map((x) => { const c = s.cell(x, row); return { value: c.n, status: c.chip[1] }; }) }))) : [];
+  return { sel, kin, phys, runs, rows, s, physRuns: phys.map(runMeta), physRows: phys.flatMap(physicsRows) };
 }
 const csvOf = (em) => (rs().layout === "table" ? tableCsv : longCsv)(em.runs, em.rows);
+const previewOf = (em) => (em.kin.length ? csvOf(em) : em.phys.length ? physicsCsv(em.physRuns, em.physRows) : "");
 function flaggedOf(em, m) {
   const v = vw();
-  return em.sel.flatMap((x) => { const f = flagsOf({ ...v, from: x.i + 1, replay: "hand_gap" }), c = x.run && x.run.t.curves && x.run.t.curves.candidates[x.run.t.columns[x.run.col]], fps = x.run && runWin(x.run).fps;   // each run at its own frame rate
+  return em.kin.flatMap((x) => { const f = flagsOf({ ...v, from: x.i + 1, replay: "hand_gap" }), c = x.run && x.run.t.curves && x.run.t.curves.candidates[x.run.t.columns[x.run.col]], fps = x.run && runWin(x.run).fps;   // each run at its own frame rate
     return f.flags.map((fr) => ({ run: runMeta(x), metric: "Hand gap", frame: fr, time_s: (fr / fps).toFixed(3), value: c.values[fr] })); });
 }
 async function exportFiles(m) {
-  const em = exportModel(m), inc = rs().inc, ty = m.ty, first = em.runs[0], base = "interactionbench_" + first.type + "_" + first.clip, files = [];
-  if (inc.summary) files.push({ name: base + "_metrics_summary.csv", data: csvOf(em) });
-  if (inc.flagged) files.push({ name: base + "_flagged_frames.csv", data: flaggedCsv(em.runs, flaggedOf(em, m)) });
-  if (inc.charts) for (const p of resultPanels(em.sel, ty, em.s.groups.flatMap((g) => g.rows))) files.push({ name: base + "_chart_" + p.key + ".png", data: await pngOf(p, em.runs) });
+  const em = exportModel(m), inc = rs().inc, ty = m.ety, files = [];
+  if (!em.sel.length) return { files, base: "interactionbench" };
+  const first = runMeta(em.sel[0]), base = "interactionbench_" + first.type + "_" + first.clip;
+  if (inc.summary && em.kin.length) files.push({ name: base + "_metrics_summary.csv", data: csvOf(em) });
+  if (inc.flagged && em.kin.length) files.push({ name: base + "_flagged_frames.csv", data: flaggedCsv(em.runs, flaggedOf(em, m)) });
+  if (inc.charts && em.kin.length && m.ty) for (const p of resultPanels(em.kin, m.ty, em.s.groups.flatMap((g) => g.rows))) files.push({ name: base + "_chart_" + p.key + ".png", data: await pngOf(p, em.runs) });
+  if (inc.physics && em.phys.length && DEMO && DEMO.physics) files.push({ name: base + "_physics_results.csv", data: physicsCsv(em.physRuns, em.physRows) });
   if (inc.full) {   // the records as they are; a record gains the NEW key passing_targets only when you set targets (no existing key changes)
     const doc = linesDoc(ty), withTargets = (rec) => {
       const t = tableOf(String(rec.clip_id)), i = t ? t.columns.indexOf(rec.variant) : -1;
@@ -90,17 +128,20 @@ async function downloadExport(m) {
   render();
 }
 function exportPanel(m) {
-  const r = rs(), em = exportModel(m), lines = csvOf(em).split("\n").slice(0, em.runs.length + 5).join("\n");
+  const r = rs(), em = exportModel(m), lines = previewOf(em).split("\n").slice(0, em.sel.length + 5).join("\n");
+  const items = [...EXPORT_ITEMS, ...(DEMO && DEMO.physics ? [PHYSICS_ITEM] : [])];
+  const offWhy = (k) => (KINEMATIC_ITEMS.includes(k) && !em.kin.length ? "Needs a kinematic viewer: the physics viewers' numbers are in Physics results (CSV)."
+    : k === "physics" && !em.phys.length ? "No physics viewer is chosen." : null);
   const box = (label, on, set, sub, off) => h("label", { class: "xo" }, h("input", { type: "checkbox", "aria-label": label, checked: on, disabled: !!off, onchange: (e) => { set(e.target.checked); render(); } }), h("span", {}, h("b", { text: label }), h("br"), h("span", { class: "small muted", text: sub })));
   return h("div", { class: "wcard xpanel", role: "dialog", "aria-label": "Export" },
     h("div", { class: "step" }, h("h2", { text: "Export" }), h("button", { onclick: () => { r.open = false; render(); } }, "Close")),
     h("p", { class: "small muted", text: "Choose what to download for the runs on this page. Every file records each run's source, type, clip, method, mode and policy." }),
-    h("p", { class: "glabel", text: "What to include" }), EXPORT_ITEMS.map(([k, label, sub]) => box(label, r.inc[k], (v) => { r.inc[k] = v; }, sub)),
-    h("p", { class: "glabel", text: "Which runs" }), m.robots.map((x) => box("Viewer " + (x.i + 1), !r.off[x.i], (v) => { r.off[x.i] = !v; }, tileSummary(x.tl))),
+    h("p", { class: "glabel", text: "What to include" }), items.map(([k, label, sub]) => box(label, r.inc[k] && !offWhy(k), (v) => { r.inc[k] = v; }, offWhy(k) || sub, !!offWhy(k))),
+    h("p", { class: "glabel", text: "Which runs" }), m.ex.map((x) => box("Viewer " + (x.i + 1), !r.off[x.i], (v) => { r.off[x.i] = !v; }, tileSummary(x.tl) + (x.phys ? " · run " + x.phys.source.run_id : ""))),
     box("Human mocap values, where available", false, () => {}, "None: the reports hold no per-metric human values.", true),
     h("p", { class: "glabel", text: "CSV layout" }), h("div", { class: "btns" }, [["table", "Like the table (default)"], ["long", "One row per metric per run"]].map(([k, txt]) => h("button", { "aria-pressed": String(r.layout === k), onclick: () => { r.layout = k; render(); } }, txt))),
     h("pre", { class: "code wrap", "aria-label": "CSV preview", text: lines }),
-    h("div", { class: "btns" }, h("button", { disabled: !em.runs.length, onclick: () => downloadExport(m) }, "Download"), h("button", { onclick: () => { r.open = false; render(); } }, "Cancel")),
+    h("div", { class: "btns" }, h("button", { disabled: !em.sel.length, onclick: () => downloadExport(m) }, "Download"), h("button", { onclick: () => { r.open = false; render(); } }, "Cancel")),
     r.msg ? h("p", { class: "small", role: "status", text: r.msg }) : null);
 }
 
@@ -136,10 +177,11 @@ function targetsCard(ty, robots) {
 }
 function renderResults() {
   const r = rs(), robots = robotRuns(), first = robots.find((x) => x.run), ty = first && typeById(first.tl.type);
+  const ex = exportRuns(), firstPhys = ex.find((x) => x.phys), ety = ty || (firstPhys && typeById(firstPhys.tl.type)) || null;   // export works with physics viewers only
   const all = ty ? CONFIG.bank.metrics.filter((m) => inScope(ty.doc, m)) : [], on = r.on || (ty ? tickedFor(ty) : []);
   const set = (scope, v) => { r.on = v ? [...on, scope] : on.filter((x) => x !== scope); render(); };
   const rows = ty ? CONFIG.bank.metrics.filter((m) => on.includes(m.scope) && inScope(ty.doc, m)).flatMap((m) => rowsFor(m, first.run.t)) : [];
-  const m = { robots, ty, on };
+  const m = { robots, ty, on, ex, ety };
   const group = ([gid, title]) => {
     const items = all.filter((x) => x.group === gid), ps = resultPanels(robots, ty, rows.filter((row) => items.some((x) => rowsFor(x, first.run.t).includes(row))));
     if (gid === "physical" && DEMO && DEMO.physics) return physicsResults();
@@ -149,7 +191,7 @@ function renderResults() {
   return h("div", { style: "position:relative" }, h("div", { class: "thead" }, h("div", { style: "flex:1" }, h("h1", { text: "Results" }),
     h("p", { class: "small muted", text: "Results show the metrics you tick as charts, grouped as in the metrics summary. The first group answers \"how accurate is the robot to the human mocap?\" The dashed line, when there is one, is your own pass/fail line." })),
     clipSwitch(), h("button", { "aria-expanded": String(r.open), onclick: () => { r.open = !r.open; r.msg = ""; render(); } }, "Export")),
-    r.open && ty ? exportPanel(m) : null,
+    r.open ? (ety ? exportPanel(m) : h("p", { class: "small", role: "status", text: "Nothing to export: no viewer shows a run with results." })) : null,
     h("h2", { text: "What each viewer is showing" }), h("div", { class: "vgrid" }, shownTiles(vw()).map((tl, i) => (tl.kind ? viewerCard(tl, i) : null)).filter(Boolean)),
     ty ? targetsCard(ty, robots) : null,
     ty ? h("div", { class: "rlayout" }, h("div", { class: "wcard" }, h("h3", { text: "Metrics" }), h("p", { class: "small muted", text: on.filter((s) => all.some((x) => x.scope === s)).length + " of " + all.length + " ticked" }),

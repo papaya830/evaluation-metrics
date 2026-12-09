@@ -8,4 +8,6 @@ What is here (source only; the built web viewer and all motion data stay out of 
   the package (`res://<name>.json` picked with the URL parameter `?replay=<name>`, default `replay`; optional `?caption=<text>`; `res://g1.bin`); a closer camera that refits to the two robots at every frame until the user zooms; his playback row is hidden; a small JavaScript bridge
   (`window.ibViewer.seek(frame)`, `.play(bool)`, `.currentFrame`, and `postMessage` `ib-ready` / `ib-frame` to the host page).
 - `visuals.py`: his mesh exporter with the mesh group as a variable (the GMR G1 uses group 1).
-- Build: `tools/build_viewer3d.py` (see its docstring).
+- Build: `tools/ib_demo.py` (the portable launcher; see README "InteractionBench page"), which runs `tools/build_ib_viewer3d.py`; the older single-clip
+  `tools/build_viewer3d.py` also works. Both apply `viewer.patch` with the strict Python applier of `tools/ib_godot.py` to a COPY of
+  `integrations/godot/` (no Unix `patch`; the checkout is never written) and pin Godot 4.4.1 with the single-threaded web template.

@@ -578,6 +578,86 @@ Implemented (step 4):
 - Inter-robot penetration counts intended contact unless the scenario's contact pairs are passed via
   `contact_link_pairs(...)` as `contact_pairs`; then the tolerance applies to them.
 
+## InteractionBench page (Brian's results): source-checkout workflow
+A research workflow run from a clone of this repository, not an installed product. `tools/ib_demo.py` checks the inputs, builds the reports, the
+embedded Godot web viewer and the page, and serves it on 127.0.0.1 only. It is written to run the same way on macOS, Linux and Windows: every step
+runs with the Python that runs the launcher, every program gets an argument list (no shell), so paths may contain spaces, and relative paths are
+resolved from the folder you start it in (`--godot` once, to the absolute program the check ran).
+
+**What has been verified, and what is only intended.**
+- *Verified on macOS (one real integration run):* the official Godot 4.4.1 build and its single-threaded web template, one G1 handshake clip (377)
+  with GMR and OmniRetarget references and PD and YAHMP outcomes (six replays), built by `tools/ib_demo.py` from work paths containing spaces, then
+  played in a browser: the viewers follow the page's timeline, retargeter and controller can be changed, and the physics-only CSV download carries
+  the right controller identities.
+- *Intended, not yet verified:* Linux and Windows. The commands below for them follow the same code paths but have not been run end to end there.
+  The cross-platform workflow `.github/workflows/portable-checks.yml` checks synthetic fixtures on Linux, macOS and Windows; consult the branch's
+  GitHub Actions results for its current status. These checks do not build Godot or run a browser, and do not qualify native web exports.
+- *Not provided by the repository:* the licensed and private inputs below (motion imports, model folders, outcomes) and Godot 4.4.1 with its export
+  templates, which you fetch separately. A source install alone does not build the page.
+
+The scope is the one already reviewed: two actors that share one compatible G1 model, an SMPL-22 human import, completed or terminated
+`interactionbench.outcome.sqlite.v3` outcomes, the clips listed in `configs/demo.yaml`. One working scene is not a qualified reusable platform: other
+robots, mixed embodiments, scene objects and external effects need their own adapter work.
+
+**Inputs you provide (private, never in git).** None of these ship with the repository:
+- `manifest.json`: `{"retargeters": [...], "controllers": [...], "missing": {id: reason}, "runs": [{"clip", "retargeter", "import", "model", "outcomes": [...]}]}`.
+  Relative paths are relative to the manifest's folder. Names of the retargeter and controllers are read from the runs' own metadata (`tools/ib_manifest.py`).
+- per run: the import folder (`joint-motion.json`, `import-receipt.json`), the model folder exactly as staged (the MJCF and its mesh files: its
+  identity is InteractionBench's bundle digest over every file in the folder, so an extra `.DS_Store` or a line-ending conversion changes it), and
+  one outcome folder per controller (`run.sqlite3` and the `reference.json` it ran).
+- an InteractionBench checkout (read only); `third_party/ib_viewer/viewer.patch` must apply to its `integrations/godot/viewer.gd` exactly.
+- Godot **4.4.1-stable** (macOS: `Godot.app`; Windows: the `_console.exe`) and `web_nothreads_release.zip` from the 4.4.1 export templates. Godot's
+  template manager installs them under `~/.local/share/godot/export_templates/4.4.1.stable/` (Linux), `~/Library/Application Support/Godot/export_templates/4.4.1.stable/`
+  (macOS) or `%APPDATA%\Godot\export_templates\4.4.1.stable\` (Windows); the launcher does not search there, you pass the file. Other versions and the
+  thread-enabled template are refused.
+
+macOS (verified as above) / Linux (intended, not yet verified end to end):
+```
+python3 -m venv .venv && .venv/bin/python -m pip install -e ".[ib-web]"
+.venv/bin/python tools/ib_demo.py check --manifest "$HOME/ib runs/manifest.json" --work "$HOME/ib runs" --ib-repo ~/src/InteractionBench \
+    --godot /Applications/Godot.app --web-template "$HOME/Library/Application Support/Godot/export_templates/4.4.1.stable/web_nothreads_release.zip"
+.venv/bin/python tools/ib_demo.py build ...same arguments... --serve --port 8766      # then open http://127.0.0.1:8766/index.html
+.venv/bin/python tools/ib_demo.py serve --site "$HOME/ib runs/build/<stamp>/page"       # a page built earlier: no Godot, MuJoCo or checkout needed
+```
+Windows (PowerShell; intended, not yet verified end to end):
+```
+py -3.12 -m venv .venv; .venv\Scripts\python -m pip install -e ".[ib-web]"
+.venv\Scripts\python tools\ib_demo.py check --manifest "D:\ib runs\manifest.json" --work "D:\ib runs" --ib-repo "D:\src\InteractionBench" `
+    --godot "C:\Godot\Godot_v4.4.1-stable_win64_console.exe" --web-template "$env:APPDATA\Godot\export_templates\4.4.1.stable\web_nothreads_release.zip"
+.venv\Scripts\python tools\ib_demo.py build ...same arguments... --serve --port 8766
+.venv\Scripts\python tools\ib_demo.py serve --site "D:\ib runs\build\<stamp>\page"
+```
+To only serve built pages, `pip install -e .` is enough. `check` lists every problem and writes nothing (no work folder, no output); `build` runs the same
+checks before writing anything. Outputs: `<work>/common`, `<work>/reports/<clip>`, `<work>/build/<stamp>/{viewer3d,page,*.log}` (or `--out`).
+`tools/build_ib_demo.sh` is kept as a legacy macOS/Linux wrapper (inputs as environment variables, no defaults under a home folder), and
+`tools/build_ib_viewer3d.py --templates-home` still accepts the old XDG template layout.
+
+**What the evaluator refuses or reports as unavailable** (`evalkit/adapters/ib.py`, `ib_outcome.py`, `evalkit/ib_physics.py`):
+- *Lineage.* The reference, model, human import and each outcome must carry matching recorded identities: every actor's `model_sha256` and the
+  provenance `targets` equal the model's bundle digest (not the XML file hash); the reference's `provenance.source.sha256` equals the import's
+  `joint-motion.json`, which the import receipt lists among its outputs; each outcome's manifest records this `reference_sha256`, the same model bundle
+  for both actors and (when recorded) this `source_sha256`. A missing identity is refused as unverified, a different one as a mismatch. Clips converted
+  before this check carry no bundle digest: convert them again.
+- *Coverage.* A kept frame is observed when the outcome's nearest sampled state lies within half its sampling interval of the frame (nearest-neighbour
+  quantisation); sampling gaps and sampling coarser than the frame rate are refused. The same half-interval tolerance applies at the end of a run: a
+  frame up to half an interval AFTER the last sampled state is observed and uses that state (for example a frame at 0.1001 s against a last state at
+  0.1000 s with 5 ms sampling); frames further past it are not observed. An outcome that ends before its reference (`terminated` or shorter) is
+  measured by `evalkit report` on the frames it observed, with the not-observed frames counted and marked; its last pose is never repeated beyond
+  that tolerance. The page and the viewer show whole clips, so they REFUSE such an outcome with its coverage in the message (remove it from the
+  manifest or list it under `missing`); this is the smallest honest behaviour for the current full-clip UI. A replay's `execution_status` is the outcome's own.
+- *Outcome schema.* Only `interactionbench.outcome.sqlite.v3` databases are read; another schema is refused by the lineage check (`check`, and
+  `build` before anything is written).
+- *Human provenance.* Read from each run's `import-receipt.json`, never assumed. A receipt that marks the SMPL-X step as a stand-in (the word
+  "stand-in" in the add-on's name or module, or in its `blender` record) is labelled a stand-in, provisional; one that names the add-on (`addon.module`
+  or `addon.name`) is labelled with that name as recorded, which is not a check that the licensed add-on was used, so nothing is called final; one
+  that names no add-on is labelled unknown (`smplx_stand_in: null` in the provenance). On the page each viewer, its caption and each physics card
+  carry their own run's label; the banner states one source when every run agrees and otherwise lists which run is which.
+- *Contacts.* Counted per tick from the contact rows, separately from the net forces: cancelling forces at two body pairs are still contact, a robot
+  touching itself is never robot-robot contact. Net forces are reported under their own `*_net_force_*` names. With `contact_observation:
+  interval_endpoint` the counts are declared lower bounds.
+- *Effort.* Reported only when the simulation declares `effort_receipts: per_tick` (missing receipts are then refused as inconsistent); with
+  `none` or no declaration it is "not available" with the reason, never 0 N m or 0 %.
+
 ## Physics metrics (partial, step 7 completes them)
 `evalkit/metrics/physics.py`: `global_tracking_error`, `fall_check`, `mutual_fall_check` (PDF 3.3, 3.4, 5.2) take a
 reference and a physics-output clip; they raise `SourceError` for the wrong source and `PinnedRootError` when

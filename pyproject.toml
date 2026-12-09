@@ -15,6 +15,10 @@ evalkit = "evalkit.cli:main"
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 fk = ["mujoco>=3"]
+# The embedded Godot web viewer build (tools/build_ib_viewer3d.py via tools/ib_demo.py): MuJoCo forward kinematics and the GLB mesh export of
+# third_party/ib_viewer/visuals.py. trimesh is bounded like InteractionBench's own `visuals` extra; scipy is what trimesh uses for the vertex
+# normals of that export (without it trimesh falls back to a slower path with a warning). Serving a built page needs none of these.
+ib-web = ["mujoco>=3", "trimesh>=4.8.3,<5", "scipy>=1.10"]
 
 [tool.setuptools.packages.find]
 include = ["evalkit*"]

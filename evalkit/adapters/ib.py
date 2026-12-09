@@ -9,6 +9,13 @@ import (`joint-motion.json` shares `times_ns` with the reference), strided the s
 Actors: the two actor ids of the reference, in sorted order, become robot 1 and robot 2 (and human 1 and 2); the mapping is recorded.
 Robot positions are MuJoCo FK (body origins) of the qpos on the model that was targeted; qpos is stored as is (base xyz, wxyz, joints in MJCF order).
 The human joints are the 22 SMPL body joints of `joint-motion.json` in the SMPL order, world Z up, metres, in the same world as the robots.
+
+Lineage (reference_lineage): the inputs are only combined when their recorded identities agree, never on matching timestamps and actor names alone.
+  * model: InteractionBench identifies a model by its BUNDLE digest (model_bundle_sha256: every file in the folder of the MJCF, meshes included),
+    not by the hash of the XML file. Every actor's `model_sha256` and the provenance `targets` must equal the bundle digest of the model given here.
+  * human: the reference's `provenance.source.sha256` (the joint-motion.json it was retargeted from) must equal the hash of the import's
+    joint-motion.json; the import receipt must list that same hash among its outputs; when the reference records the receipt's own hash it must match.
+  A missing identity is refused as unverified lineage, a different one as a mismatch. Both raise AdapterError.
 """
 from __future__ import annotations
 
@@ -24,6 +31,7 @@ from .common import AdapterError, stride_for, stride_indices
 
 REFERENCE_SCHEMA = "interactionbench.reference.v1"
 JOINT_MOTION_SCHEMA = "interactionbench.joint-motion.v1"
+JOINT_MOTION_NAME, RECEIPT_NAME = "joint-motion.json", "import-receipt.json"
 SMPL22 = ("pelvis", "left_hip", "right_hip", "spine1", "left_knee", "right_knee", "spine2", "left_ankle", "right_ankle", "spine3",
           "left_foot", "right_foot", "neck", "left_collar", "right_collar", "head", "left_shoulder", "right_shoulder",
           "left_elbow", "right_elbow", "left_wrist", "right_wrist")
@@ -36,6 +44,85 @@ def sha256_file(path) -> str:
         for block in iter(lambda: f.read(1 << 20), b""):
             h.update(block)
     return h.hexdigest()
+
+
+def model_bundle_sha256(entrypoint) -> tuple[str, int]:
+    """(digest, number of files) of the model bundle the way InteractionBench fingerprints a model (interactionbench.files.directory_hash at
+    c5a12fa): sha256 of the canonical JSON {"entrypoint": <file name>, "files": {<posix path relative to the folder>: sha256 of the file}}
+    over every file below the folder of the entrypoint. This is NOT the hash of the XML file alone. Symlinks are refused, as InteractionBench does."""
+    entrypoint = Path(entrypoint)
+    if not entrypoint.is_file():
+        raise AdapterError(f"model {entrypoint}: no such file")
+    root = entrypoint.parent
+    members = {}
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise AdapterError(f"model bundle {root} contains a symlink ({path}); InteractionBench refuses those, so its digest is undefined")
+        if path.is_file():
+            members[path.relative_to(root).as_posix()] = sha256_file(path)
+    payload = json.dumps({"entrypoint": entrypoint.name, "files": members}, sort_keys=True, allow_nan=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode()).hexdigest(), len(members)
+
+
+def _is_digest(x) -> bool:
+    return isinstance(x, str) and len(x) == 64 and all(c in "0123456789abcdef" for c in x)
+
+
+def reference_lineage(reference, model_xml, import_dir) -> dict:
+    """Check that reference.json, the model and the import folder belong together (see the module docstring). Reads and hashes files only
+    (no MuJoCo), so a build can run it before writing anything. Returns the verified identities; raises AdapterError otherwise."""
+    reference, model_xml, import_dir = Path(reference), Path(model_xml), Path(import_dir)
+    doc = _read_json(reference, "reference")
+    actors = doc.get("actors") if isinstance(doc.get("actors"), dict) else {}
+    prov = doc.get("provenance") if isinstance(doc.get("provenance"), dict) else {}
+    bundle, n_files = model_bundle_sha256(model_xml)
+    hint = (f"pass the model folder the reference was prepared with (the bundle is every file in {model_xml.parent}, so an extra file such as "
+            ".DS_Store or a changed mesh also changes it)")
+    for a in sorted(actors):
+        got = (actors[a] or {}).get("model_sha256")
+        if not _is_digest(got):
+            raise AdapterError(f"{reference}: actor {a!r} records no model bundle digest (model_sha256); the model it targets cannot be verified")
+        if got != bundle:
+            raise AdapterError(f"{reference}: actor {a!r} targets model bundle {got[:16]}, but {model_xml} is bundle {bundle[:16]} ({n_files} files); {hint}")
+    targets = prov.get("targets")
+    if targets is not None:
+        if not isinstance(targets, dict) or sorted(targets) != sorted(actors):
+            raise AdapterError(f"{reference}: provenance targets name actors {sorted(targets) if isinstance(targets, dict) else targets}, the reference has {sorted(actors)}")
+        for a, got in targets.items():
+            if got != bundle:
+                raise AdapterError(f"{reference}: provenance says actor {a!r} targets model bundle {str(got)[:16]}, but {model_xml} is bundle {bundle[:16]}; {hint}")
+    jm_path, rc_path = import_dir / JOINT_MOTION_NAME, import_dir / RECEIPT_NAME
+    for p in (jm_path, rc_path):
+        if not p.is_file():
+            raise AdapterError(f"import folder {import_dir}: no {p.name}")
+    jm_sha, rc_sha = sha256_file(jm_path), sha256_file(rc_path)
+    source = prov.get("source") if isinstance(prov.get("source"), dict) else {}
+    if not _is_digest(source.get("sha256")):
+        raise AdapterError(f"{reference}: its provenance records no source sha256, so nothing ties it to {jm_path} (unverified lineage); "
+                           "use a reference written by `interactionbench prepare` from this import")
+    if source["sha256"] != jm_sha:
+        raise AdapterError(f"{reference}: it was retargeted from source {source['sha256'][:16]}, but {jm_path} is {jm_sha[:16]}: "
+                           "the human motion is not the one this reference came from; pass the import folder it was prepared from")
+    receipt = _read_json(rc_path, "import receipt")
+    outputs = receipt.get("outputs")
+    entry = outputs.get(JOINT_MOTION_NAME) if isinstance(outputs, dict) else None
+    if not isinstance(entry, dict) or not _is_digest(entry.get("sha256")):
+        raise AdapterError(f"{rc_path}: the receipt lists no sha256 for {JOINT_MOTION_NAME} among its outputs; the import cannot be verified (unverified lineage)")
+    if entry["sha256"] != jm_sha:
+        raise AdapterError(f"{rc_path}: the receipt describes {JOINT_MOTION_NAME} {entry['sha256'][:16]}, but the file is {jm_sha[:16]}: "
+                           "the motion was changed after import, so the receipt (and its stand-in flag) does not describe it")
+    lin = source.get("import")
+    if lin is not None:
+        if not isinstance(lin, dict) or lin.get("status") != "matched":
+            raise AdapterError(f"{reference}: its import lineage status is {(lin or {}).get('status') if isinstance(lin, dict) else lin!r}, not 'matched' (unverified lineage)")
+        if lin.get("receipt_sha256") != rc_sha:
+            raise AdapterError(f"{reference}: it records import receipt {str(lin.get('receipt_sha256'))[:16]}, but {rc_path} is {rc_sha[:16]}: a different import")
+    return {"status": "verified", "model_bundle_sha256": bundle, "model_bundle_files": n_files, "model_xml_sha256": sha256_file(model_xml),
+            "source_sha256": jm_sha, "receipt_sha256": rc_sha, "receipt_recorded_by_reference": lin is not None,
+            "checks": ["every actor's model_sha256 and the provenance targets equal the bundle digest of the given model",
+                       "provenance.source.sha256 equals the import's joint-motion.json",
+                       "the import receipt lists that joint-motion.json hash among its outputs"]
+                      + (["the reference's recorded import receipt hash equals the receipt in the import folder"] if lin is not None else [])}
 
 
 def _read_json(path, what: str) -> dict:
@@ -65,7 +152,8 @@ def read_reference(path) -> dict:
         if q.ndim != 2 or q.shape[0] != len(times) or not np.isfinite(q).all():
             raise AdapterError(f"{path}: actor {a!r} qpos must be finite with {len(times)} rows, got {q.shape}")
         out[a] = q
-    return {"times_ns": times, "actors": out, "provenance": d.get("provenance") or {}}
+    return {"times_ns": times, "actors": out, "provenance": d.get("provenance") or {},
+            "model_sha256": {a: actors[a].get("model_sha256") for a in sorted(actors)}}
 
 
 def read_human(import_dir, actor_ids, times_ns) -> dict:
@@ -89,14 +177,36 @@ def read_human(import_dir, actor_ids, times_ns) -> dict:
     return out
 
 
+def human_import(receipt: dict) -> dict:
+    """How the human motion was extracted, as far as the import receipt records it. Three cases, never guessed:
+      stand_in  the receipt marks the SMPL-X step as replaced ("stand-in" in the add-on's name / module or in its blender record): stand_in True,
+                the results are provisional;
+      recorded  the receipt names the add-on (`addon.module`, as `interactionbench import-motion` writes it, or `addon.name`) and does not mark it
+                a stand-in: stand_in False. This says what the receipt NAMES; it is not a check that the licensed add-on was used, so it is never
+                called final;
+      unknown   the receipt names no add-on: stand_in None (not False), shown as unknown.
+    Returns {kind, stand_in, tool (name and version as recorded, or None), label (short, for a page)}."""
+    addon = receipt.get("addon") if isinstance(receipt.get("addon"), dict) else {}
+    blender = receipt.get("blender") if isinstance(receipt.get("blender"), dict) else {}
+    name = next((str(addon[k]).strip() for k in ("name", "module") if isinstance(addon.get(k), str) and addon[k].strip()), "")
+    version = addon.get("version")
+    version = ".".join(map(str, version)) if isinstance(version, (list, tuple)) else (str(version) if version not in (None, "") else "")
+    tool = (name + (" " + version if version else "")) or None
+    if any(STAND_IN_MARK in str(addon.get(k, "")).lower() for k in ("name", "module")) or STAND_IN_MARK in json.dumps(blender).lower():
+        return {"kind": "stand_in", "stand_in": True, "tool": tool, "label": "human: stand-in SMPL-X extraction (python smplx, not the Blender add-on), provisional"}
+    if name:
+        return {"kind": "recorded", "stand_in": False, "tool": tool, "label": f"human: SMPL-X import by {tool} (as named in its import receipt)"}
+    return {"kind": "unknown", "stand_in": None, "tool": None, "label": "human: import tool not recorded in its import receipt (unknown)"}
+
+
 def read_receipt(import_dir) -> dict:
-    """What the import receipt says about the extraction step; `stand_in` is True when the Blender step was replaced."""
+    """What the import receipt says about the extraction step; `stand_in` is True when the Blender step was replaced, False when the receipt names
+    an add-on without marking it a stand-in, None when it names none (human_import)."""
     path = Path(import_dir) / "import-receipt.json"
     r = _read_json(path, "import receipt")
-    addon = r.get("addon") or {}
-    name = str(addon.get("name", addon.get("module", "")))
-    return {"path": str(path), "sha256": sha256_file(path), "addon": addon, "blender": r.get("blender"), "source": r.get("source"),
-            "stand_in": STAND_IN_MARK in name.lower() or STAND_IN_MARK in json.dumps(r.get("blender") or {}).lower()}
+    human = human_import(r)
+    return {"path": str(path), "sha256": sha256_file(path), "addon": r.get("addon") or {}, "blender": r.get("blender"), "source": r.get("source"),
+            "stand_in": human["stand_in"], "human": human}
 
 
 def _link_positions(model, q, cfg):
@@ -107,6 +217,7 @@ def _link_positions(model, q, cfg):
 def convert_reference(reference, model_xml, import_dir, cfg, *, clip_id, method, human_fps: float = 30.0) -> ClipData:
     """reference.json -> ClipData(source='reference'). See the module docstring."""
     ref = read_reference(reference)
+    lineage = reference_lineage(reference, model_xml, import_dir)       # before anything is computed: refuse inputs that do not belong together
     ids = sorted(ref["actors"])
     times = ref["times_ns"]
     steps = np.diff(times)
@@ -124,12 +235,16 @@ def convert_reference(reference, model_xml, import_dir, cfg, *, clip_id, method,
     prov = {
         "adapter": "evalkit.adapters.ib.convert_reference", "kind": "kinematic reference",
         "reference": {"path": str(reference), "sha256": sha256_file(reference), "provenance": ref["provenance"]},
-        "model": {"path": str(model_xml), "sha256": sha256_file(model_xml)},
-        "import": {"dir": str(import_dir), "joint_motion_sha256": sha256_file(Path(import_dir) / "joint-motion.json"),
+        # sha256 is the XML file alone; bundle_sha256 is InteractionBench's model identity (every file of the model folder)
+        "model": {"path": str(model_xml), "sha256": lineage["model_xml_sha256"], "bundle_sha256": lineage["model_bundle_sha256"],
+                  "bundle_files": lineage["model_bundle_files"]},
+        "import": {"dir": str(import_dir), "joint_motion_sha256": lineage["source_sha256"],
                    "receipt_sha256": receipt["sha256"], "addon": receipt["addon"], "blender": receipt["blender"]},
-        "smplx_stand_in": receipt["stand_in"],
+        "lineage": lineage,
+        "smplx_stand_in": receipt["stand_in"],              # True / False / None = the receipt does not say (human_import)
         "smplx_stand_in_note": ("the import used the python smplx package in place of the SMPL-X Blender add-on (see the receipt)"
                                 if receipt["stand_in"] else None),
+        "human_import": receipt["human"],
         "actor_map": {"robot1": ids[0], "robot2": ids[1], "human1": ids[0], "human2": ids[1]},
         "robot_fps_native": fps, "robot_frames_native": int(len(times)), **st,
         "resample": f"stride {st['stride']}: output frame i = native frame i*{st['stride']}" if st["stride"] > 1 else "none",
@@ -158,7 +273,8 @@ def report_lines(clip) -> list:
     out = [f"INTERACTIONBENCH RUN {clip.clip_id}/{clip.method}: {prov['kind']}; retargeter {ident.get('name', '?')} "
            f"({(ident.get('distribution') or {}).get('name', '?')} {(ident.get('distribution') or {}).get('version', '?')})"
            + (f"; outcome run id {prov['outcome']['run_id']}" if prov.get("outcome") else ""),
-           f"  sha256: reference {sha(prov['reference']['sha256'])}, model {sha(prov['model']['sha256'])}, "
+           f"  sha256: reference {sha(prov['reference']['sha256'])}, model bundle {sha(prov['model'].get('bundle_sha256')) or 'not recorded'} "
+           f"(XML file {sha(prov['model']['sha256'])}), "
            f"joint-motion {sha(prov['import']['joint_motion_sha256'])}, import receipt {sha(prov['import']['receipt_sha256'])}"
            + (f", outcome database {sha(prov['outcome']['sha256'])}" if prov.get("outcome") else "")]
     if prov.get("smplx_stand_in"):

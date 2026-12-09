@@ -125,6 +125,16 @@ def _cmd_convert(a) -> int:
     return 0
 
 
+def outcome_pair(item: str) -> tuple:
+    """--ib-outcome RUN_DIR,MODEL.xml -> (RUN_DIR, MODEL.xml). A path may itself hold a comma: the one split whose left side is a folder and
+    right side a file wins; otherwise the first comma."""
+    if "," not in item:
+        raise SystemExit("--ib-outcome needs RUN_DIR,MODEL.xml")
+    cuts = [i for i, ch in enumerate(item) if ch == "," and Path(item[:i]).is_dir() and Path(item[i + 1:]).is_file()]
+    i = cuts[0] if len(cuts) == 1 else item.index(",")
+    return item[:i], item[i + 1:]
+
+
 def _cmd_convert_ib(a) -> int:
     from .adapters.ib import convert_reference
     cfg = load_robot_config(a.robot_config) if a.robot_config else find_robot_config("g1_mjlab")
@@ -262,11 +272,7 @@ def _cmd_report(a) -> int:
     physics_part = ""
     if a.ib_outcome:
         from .ib_physics import attach_outcomes, physics_text
-        pairs = []
-        for item in a.ib_outcome:
-            if "," not in item:
-                raise SystemExit("--ib-outcome needs RUN_DIR,MODEL.xml")
-            pairs.append(tuple(item.split(",", 1)))
+        pairs = [outcome_pair(item) for item in a.ib_outcome]
         attach_outcomes(runs, clips, pairs, lambda prof: cfg.with_profile(prof), lambda cid: scn[cid] if isinstance(scn, dict) else scn)
         physics_part = physics_text(runs)
     out = Path(a.out)
