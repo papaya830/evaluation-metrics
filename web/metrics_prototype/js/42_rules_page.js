@@ -27,7 +27,7 @@ const rlTagged = (ty) => rlTables(ty).map((t) => (t.header.scenario === ty.id ? 
 const successOn = (r) => r.doc.success.type !== "none";
 const noContact = (r) => r.doc.expect_contact === false;     // reach: no interaction window, so steps 2 and 3 do not apply
 // the passing targets that carry a hard limit, as the scenario file lists them (hard_limits: new optional key; the targets themselves stay in the rules file)
-const hardLimits = (type) => ((st.rules[type] || {}).rules || []).filter((x) => x.hard_limit).map((x) => ({ metric: x.metric, must_be: x.must_be, value: x.hard_limit.value, unit: x.hard_limit.unit, source: x.hard_limit.source }));
+const hardLimits = (type) => ((st.rules[type] || {}).rules || []).filter((x) => x.hard_limit).map((x) => ({ metric: x.metric, must_be: x.must_be, ...x.hard_limit }));   // value, unit, source and, when set, origin / scenario_file / scenario_sha256
 const outDoc = (r) => { const d = { ...r.doc, name: r.type, metric_scope: scopeFor(r.base.metric_scope, r.ticked, CONFIG.bank.metrics.map((m) => m.scope), successOn(r)) }, hl = hardLimits(r.type); delete d.hard_limits; if (hl.length) d.hard_limits = hl; return d; };
 
 // a slider that shows its value while dragged and stores it on release
@@ -95,7 +95,7 @@ function fallRuleCard(ty) {
   refresh();
   return h("div", { class: "wcard" }, h("h3", { text: "Fall rule (physics runs)" }),
     h("p", { class: "small muted", text: "Which rule decides when a robot has fallen. The fall time and the AFTER A FALL marks follow it; the default rule A is always shown beside yours. Choosing never changes a number on this page by itself." }),
-    h("div", { class: "btns", role: "group", "aria-label": "Fall rule" }, ["A", "C", "custom"].map((k) => h("button", { "aria-pressed": String(f.rule === k), onclick: () => { f.rule = k; render(); } }, label[k]))),
+    h("div", { class: "btns", role: "group", "aria-label": "Fall rule" }, ["A", "C", "custom"].map((k) => h("button", { "aria-pressed": String(f.rule === k), onclick: () => { f.rule = k; f.chosen = true; render(); } }, label[k]))),
     f.rule === "custom" ? h("div", {}, num("Pelvis height (m)", "pelvis", "m: the pelvis below this height counts as down"), num("Minimum time below it (s)", "min", "s: how long it must stay below"),
       num("Floor-contact force (N), optional", "force", "N: a pelvis or torso floor contact above this force also counts as a fall; leave empty to ignore floor contact")) : null,
     chips, errs, status);

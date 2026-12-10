@@ -29,7 +29,7 @@ function demoGap(x, f) {   // draw the gap of this pane's run at frame f
   const w = x.ov.wrists[f], v = x.s.vals[f], k = x.s.pair && x.s.pair[f], on = vw().showGap && w && v !== undefined && k !== undefined;
   x.svg.style.display = on ? "" : "none";
   if (!on) return;
-  const hard = x.lim && x.lim.hard != null && v > x.lim.hard && f >= x.s.from && f < x.s.to;   // past the hard limit: the clip fails on this frame
+  const hard = limitFacts(x.tl) !== null && limitFacts(x.tl).frames.includes(f);   // past the reader's hard limit (window frames): the clip fails on this frame
   const a = w[Math.floor(k / 2)], b = w[2 + (k % 2)], kind = hard ? "fail" : f === x.stats.worst ? "worst" : x.stats.flags.includes(f) ? "flagged" : "normal", col = GAP_COLORS[kind];
   x.line.setAttribute("stroke-width", kind === "fail" ? 6 : 3);
   x.line.setAttribute("x1", a[0]); x.line.setAttribute("y1", a[1]); x.line.setAttribute("x2", b[0]); x.line.setAttribute("y2", b[1]); x.line.setAttribute("stroke", col);
@@ -66,7 +66,7 @@ function demoPane(tl, i, color) {
   // the distance line of the viewer: drawn at the point the report measured at, between the same wrists the chart uses
   const run = phys ? null : runOf(tl), short = phys ? phys.interaction.hand_gap_cm.measurement_point : run && run.t.hand_gap_point && run.t.hand_gap_point.short;
   const meas = { short: short || "point not recorded", point: measurePointOf(short), scenario: tl.type, vals: s ? s.vals : [], fallFrame };
-  const x = { tl, c, s, lim, stats, frame, cap, gap, fallFrame, phys, meas, ready: false, reported: null, sent: null, measureSent: null, canLine: null };
+  const x = { tl, c, s, lim, stats, limit: limitFacts(tl), frame, cap, gap, fallFrame, phys, meas, ready: false, reported: null, sent: null, measureSent: null, canLine: null };
   x.timer = setTimeout(() => {
     if (x.ready) return;
     const fb = frameInfo(tl) ? framesPane(tl, i, color) : h("p", { class: "small", role: "status", text: "The 3D viewer did not start. It needs the page served by `evalkit serve` (not file://) and WebGL." });
@@ -91,7 +91,7 @@ window.addEventListener("message", (e) => {
 // tell the viewer what to draw: shown or hidden, which pair, which point, the reader's target (a neutral tick), the fall frame (the label says "after the fall"), how the chart rounds
 function v3Measure(x) {
   if (!x.ready || !x.canLine) return;
-  const cfg = JSON.stringify(measureConfig({ ...x.meas, show: vw().showGap, thresholdCm: x.s ? readerThresholdCm(gapLimit(x.s.cv, typeById(x.tl.type))) : null }));
+  const cfg = JSON.stringify(measureConfig({ ...x.meas, show: vw().showGap, thresholdCm: x.s ? readerThresholdCm(gapLimit(x.s.cv, typeById(x.tl.type))) : null, limitCm: x.limit ? x.limit.limit : null, limitFrames: x.limit ? x.limit.frames : null }));
   if (cfg === x.measureSent) return;
   x.measureSent = cfg;
   try { x.frame.contentWindow.ibViewer.setMeasure(cfg); } catch (err) { x.canLine = false; }
@@ -107,7 +107,7 @@ function v3Caption(x, f) {
 function v3Gap(x, f) {   // the hand-gap value of this frame, with the same flagged / worst / past-the-limit wording as the line on the JPEG panes; a physics pane adds AFTER A FALL
   const k = Math.min(f, x.c.n_frames - 1), v = x.s && x.s.vals[k];
   if (v === undefined || !x.lim) { x.gap.textContent = ""; return; }
-  const hard = x.lim.hard != null && v > x.lim.hard && k >= x.s.from && k < x.s.to;
+  const hard = !!x.limit && x.limit.frames.includes(k);   // past the reader's hard limit (window frames)
   x.gap.textContent = "Hand gap now: " + fmt(v) + " cm" + (hard ? " (past the hard limit)" : k === x.stats.worst ? " (worst frame)" : x.stats.flags.includes(k) ? " (flagged)" : "")
     + (x.fallFrame !== null && x.fallFrame !== undefined && k >= x.fallFrame ? " · AFTER A FALL" : "");
 }
@@ -233,11 +233,39 @@ function stepLinesDemo(ty, r, t, live) {
     if (!v.ok) { r.errs = v.errors; return render(); }
     st.rules[ty.id] = cand; r.errs = []; render();
   };
-  const setLimit = (L, val) => {   // the optional hard limit (automatic fail) of a line that has a target
-    const rules = doc.rules.map((x) => { if (x.metric !== L.metric) return x; const y = { ...x }; if (val === "") delete y.hard_limit; else y.hard_limit = { value: Number(val), unit: L.unit, source: L.source }; return y; });
+  const setLimit = (L, val, extra) => {   // the optional hard limit (automatic fail) of a line that has a target; extra: source / origin fields (typed or picked by the reader: origin "reader")
+    const rules = doc.rules.map((x) => { if (x.metric !== L.metric) return x; const y = { ...x }; if (val === "") delete y.hard_limit; else y.hard_limit = { value: Number(val), unit: L.unit, source: L.source, origin: "reader", ...extra }; return y; });
     const cand = { ...doc, rules }, v = RulesCore.validate(cand, rlTagged(ty));
     if (!v.ok) { r.errs = v.errors; return render(); }
     st.rules[ty.id] = cand; r.errs = []; r.note = ""; render();
+  };
+  // The hard limit is the READER's: typed, picked from the shipped examples, or the scenario file's suggested limit adopted by a click. Until then: "no limit set", and nothing fails.
+  const sugg = (L) => ((ty.doc && ty.doc.suggested_limits) || {})[L.metric] || null;
+  const fileRef = () => { const e = Object.values((rlTables(ty)[0] || {}).thresholds || {}).find((q) => q.origin && q.origin.file && q.origin.sha256 && String(q.origin.file).replace(/^.*[\\/]/, "") === baseOf(ty) + ".yaml");
+    return e ? { scenario_file: String(e.origin.file).replace(/^.*[\\/]/, ""), scenario_sha256: e.origin.sha256 } : null; };
+  const wouldText = (x, sg) => {   // plain muted words, never red and never used to rank: what the suggested limit would have done to each run of this clip
+    const tabs = rlTagged(ty), probe = { ...doc, rules: [{ ...x, hard_limit: { value: sg.value, unit: sg.unit, source: sg.basis } }] };
+    const out = { fail: [], pass: [] };
+    tabs.forEach((t) => { const res = RulesCore.evaluate(probe, t); t.columns.forEach((col, i) => (res.rows[0].cells[i].status === "fails" ? out.fail : out.pass).push(candName(col))); });
+    return [out.fail.length ? "would fail " + out.fail.join(", ") : "", out.pass.length ? "would not fail " + out.pass.join(", ") : ""].filter(Boolean).join("; ");
+  };
+  const limitControls = (L, x) => {
+    const sg = sugg(L), typed = h("input", { type: "number", step: "any", min: 0, "aria-label": "Your hard limit for " + L.metric, placeholder: L.unit, disabled: !x, title: x ? null : "choose a line first" });
+    const adopt = () => { const ref = fileRef(); if (!ref) { r.errs = ["The scenario file's hash is not recorded in this report, so the suggested limit cannot be adopted."]; return render(); }
+      setLimit(L, sg.value, { source: sg.basis, origin: "default_adopted", ...ref }); };
+    const past = x && sg && (L.must_be === "at_most" ? sg.value >= x.value.value : sg.value <= x.value.value);
+    return h("div", { class: "fld", "data-kind": "hard-limit" }, h("label", { text: "Hard limit (automatic fail), optional. Yours to set: nothing fails until you do" }),
+      x && x.hard_limit ? h("p", { class: "small", "data-kind": "limit-set" }, "Your hard limit: " + fmt(x.hard_limit.value) + " " + x.hard_limit.unit + " (" + limitBasisText(x.hard_limit) + ") ", sourceTag(x.hard_limit.source))
+        : h("p", { class: "small muted", "data-kind": "no-limit", text: "no limit set: nothing will fail or turn red." }),
+      h("div", { class: "btns" }, typed, h("button", { disabled: !x, onclick: () => { if (typed.value !== "") setLimit(L, typed.value, { source: "guess" }); } }, "Set my hard limit"),
+        x && x.hard_limit ? h("button", { onclick: () => setLimit(L, "") }, "Clear the limit") : null),
+      L.limit_cm ? h("select", { "aria-label": "Hard limit for " + L.metric, disabled: !x, title: x ? null : "choose a line first", onchange: (e) => setLimit(L, e.target.value) },
+        h("option", { value: "", selected: !(x && x.hard_limit) }, "or pick an example value"),
+        L.limit_cm.map((v) => { const ok = x && (L.must_be === "at_most" ? v >= x.value.value : v <= x.value.value); return h("option", { value: v, selected: !!(x && x.hard_limit && x.hard_limit.value === v), disabled: !ok, title: ok ? null : "must be past the target" }, v + " " + L.unit + (ok ? "" : " (not past the target)")); })) : null,
+      sg && !(x && x.hard_limit) ? h("button", { "data-kind": "adopt", disabled: !past, title: !x ? "choose a line first" : past ? null : "must be past the target", onclick: adopt },
+        "Use the suggested limit (" + fmt(sg.value) + " " + sg.unit + ", basis " + sg.basis + ")") : null,
+      sg && x && x.hard_limit && x.hard_limit.value !== sg.value ? h("p", { class: "small muted", "data-kind": "suggested-compare", text: "suggested limit " + fmt(sg.value) + " " + sg.unit + " (basis " + sg.basis + "): " + wouldText(x, sg) }) : null,
+      h("span", { class: "small muted", text: "Past this value the clip fails. The suggested limit comes with the scenario file and is only offered: it counts once you press its button." }));
   };
   const row = (L) => {
     const row0 = RulesCore.metricRows(tab)[L.metric], on = choices.some((x) => x.key === L.metric), cur = levelOf(L);
@@ -248,12 +276,7 @@ function stepLinesDemo(ty, r, t, live) {
         levels.map(([k, txt]) => h("button", { "aria-pressed": String(cur === k), disabled: !on, title: on ? null : "tick this metric in step 4 first", onclick: () => set(L, k) },
           txt + (k === "off" ? "" : " (" + (k === "observed" ? obs : L[k]) + " " + L.unit + ")")))),
       x ? h("p", { class: "small" }, tab ? ruleSentence(tab, x) : x.metric, " ", sourceTag(x.value.source)) : h("p", { class: "small muted", text: "No line: still measured and shown, without a verdict." }),
-      L.limit_cm ? h("div", { class: "fld" }, h("label", { text: "Hard limit (automatic fail), optional: example values" }),
-        h("select", { "aria-label": "Hard limit for " + L.metric, disabled: !x, title: x ? null : "choose a line first", onchange: (e) => setLimit(L, e.target.value) },
-          h("option", { value: "", selected: !(x && x.hard_limit) }, "No limit"),
-          L.limit_cm.map((v) => { const ok = x && (L.must_be === "at_most" ? v >= x.value.value : v <= x.value.value); return h("option", { value: v, selected: !!(x && x.hard_limit && x.hard_limit.value === v), disabled: !ok, title: ok ? null : "must be past the target" }, v + " " + L.unit + (ok ? "" : " (not past the target)")); })),
-        x && x.hard_limit ? sourceTag(x.hard_limit.source) : null,
-        h("span", { class: "small muted", text: "Past this value the clip fails, whatever the rest looks like." })) : null);
+      limitControls(L, x));
   };
   return card(6, "Your pass/fail lines", "A pass/fail line turns a measured number into \"met\" or \"not met\". You decide which lines are on and how strict each one is. The tool never decides for you.",
     h("p", { class: "small muted" }, "Example values, not recommendations: strict, medium and lenient ship with the tool (configs/demo.yaml) with the basis ", st_chip("guess", "guess", "a starting value we picked; not checked against anything"), "; \"observed\" is measured on the human clip. The hard-limit choices are examples too."),

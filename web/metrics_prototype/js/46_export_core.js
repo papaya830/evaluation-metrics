@@ -10,18 +10,20 @@ const runLine = (r) => "# Viewer " + r.viewer + ": source=" + r.source + "; type
   + RUN_IDS.filter(([k]) => r[k] !== undefined && r[k] !== null).map(([k, label]) => "; " + label + "=" + r[k]).join("") + "\n";
 const runsHeader = (runs) => runs.map(runLine).join("");
 
+const NO_LIMIT_ROW = ["no limit set", "none", "", "", "", "", "", "no limit set"];   // a row of a viewer with no hard limit set by the reader: nothing negative is recorded
 // like the table: one column pair (value, status) per run
 function tableCsv(runs, rows) {
   return runsHeader(runs) + csvLine(["group", "metric", "unit", "your line", "thresholds used", "threshold basis", "threshold origin", "tool default threshold (basis)",
-      ...runs.flatMap((r) => ["Viewer " + r.viewer + " value", "Viewer " + r.viewer + " status", "Viewer " + r.viewer + " yours (closest, window frames, margin)", "Viewer " + r.viewer + " tool default verdict"])])
-    + rows.map((w) => csvLine([w.group, w.metric, w.unit, w.line, ...(w.thr || ["", "", ""]), w.defThr || "", ...w.cells.flatMap((c) => [c.value, c.status, c.yours || "", c.def || ""])])).join("");
+      ...runs.flatMap((r) => ["Viewer " + r.viewer + " value", "Viewer " + r.viewer + " status", "Viewer " + r.viewer + " yours (closest, window frames, margin)", "Viewer " + r.viewer + " tool default verdict", "Viewer " + r.viewer + " your hard limit"])])
+    + rows.map((w) => csvLine([w.group, w.metric, w.unit, w.line, ...(w.thr || ["", "", ""]), w.defThr || "", ...w.cells.flatMap((c) => [c.value, c.status, c.yours || "", c.def || "", c.limit || "no limit set"])])).join("");
 }
 // easier for scripts: one row per metric per run, with the run's settings in the row
 function longCsv(runs, rows) {
   return runsHeader(runs) + csvLine(["group", "metric", "unit", "your line", "thresholds used", "threshold basis", "threshold origin", "viewer", "source", "type", "clip", "method", "mode", "policy", "value", "status",
-      "your closest", "your frames meeting it", "your margin", "tool default verdict", "tool default threshold (basis)", "default closest", "default frames under", "default margin"])
+      "your closest", "your frames meeting it", "your margin", "tool default verdict", "tool default threshold (basis)", "default closest", "default frames under", "default margin",
+      "hard limit", "hard limit origin", "hard limit basis", "first frame past limit", "first time past limit (s)", "worst value", "worst frame", "limit result"])
     + rows.flatMap((w) => runs.map((r, i) => csvLine([w.group, w.metric, w.unit, w.line, ...(w.thr || ["", "", ""]), "Viewer " + r.viewer, r.source, r.type, r.clip, r.method, r.mode, r.policy || "none", w.cells[i].value, w.cells[i].status,
-      ...(w.cells[i].long || ["", "", "", "", "", "", "", ""])]))).join("");
+      ...(w.cells[i].long || ["", "", "", "", "", "", "", ""]), ...(w.cells[i].limitLong || NO_LIMIT_ROW)]))).join("");
 }
 // flags: [{run, metric, frame, time_s, value}]
 const flaggedCsv = (runs, flags) => runsHeader(runs) + csvLine(["viewer", "metric", "frame", "time_s", "value", "flag threshold (cm)", "flag threshold source"])

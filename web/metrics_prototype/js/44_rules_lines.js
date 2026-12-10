@@ -18,7 +18,7 @@ function addLine(ty, r, f) {
   const doc = linesDoc(ty), row = RulesCore.metricRows(rlTable(ty, r))[f.metric];
   let n = doc.rules.length + 1; while (doc.rules.some((x) => x.id === "r" + n)) n++;
   const rule = { id: "r" + n, metric: f.metric, must_be: f.must_be, value: { value: f.value === "" ? NaN : Number(f.value), unit: row ? row.unit : "", source: f.source || "guess" } };
-  if (f.limit !== "" && f.limit != null) { const why = limitError(f); if (why) { r.errs = [why]; return false; } rule.hard_limit = { value: Number(f.limit), unit: row ? row.unit : "", source: "guess" }; }
+  if (f.limit !== "" && f.limit != null) { const why = limitError(f); if (why) { r.errs = [why]; return false; } rule.hard_limit = { value: Number(f.limit), unit: row ? row.unit : "", source: "guess", origin: "reader" }; }
   const cand = { ...doc, rules: [...doc.rules, rule] }, v = RulesCore.validate(cand, rlTagged(ty));
   if (!v.ok) { r.errs = v.errors; return false; }
   st.rules[ty.id] = cand; r.errs = []; r.note = ""; return true;
@@ -124,7 +124,7 @@ function importFile(ty, r, text) {   // a rules file (has rules_version) or a sc
   }
   const p = parseScenario(text, DATA.library.roles);
   if (!p.ok) { r.errs = p.errors; return; }
-  if (p.doc.hard_limits) { const d = linesDoc(ty); const rules = d.rules.map((x) => { const hl = p.doc.hard_limits.find((q) => q.metric === x.metric && q.must_be === x.must_be); return hl ? { ...x, hard_limit: { value: hl.value, unit: hl.unit, source: hl.source } } : x; });
+  if (p.doc.hard_limits) { const d = linesDoc(ty); const rules = d.rules.map((x) => { const hl = p.doc.hard_limits.find((q) => q.metric === x.metric && q.must_be === x.must_be); if (!hl) return x; const { metric, must_be, ...limit } = hl; return { ...x, hard_limit: limit }; });
     if (RulesCore.validate({ ...d, rules }, rlTagged(ty)).ok) st.rules[ty.id] = { ...d, rules }; }
   r.doc = p.doc; r.ticked = CONFIG.bank.metrics.filter((m) => inScope(r.base, m) && [...(p.doc.metric_scope.whole_clip || []), ...(p.doc.metric_scope.in_window || [])].includes(m.scope)).map((m) => m.scope);
   r.errs = []; r.note = "Imported the scenario file. Its name is kept as " + ty.id + ".";

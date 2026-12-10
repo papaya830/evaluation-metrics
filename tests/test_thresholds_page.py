@@ -165,7 +165,7 @@ def test_the_demo_levels_and_hard_limits_are_labelled_as_example_values_with_the
     acts = [{"hash": "#rules"}, *[{"button": "Next: " + n} for n in ("When it happens", "How long it holds", "Metrics", "Pass/fail lines")]]
     res = run(tmp_path, page_report, demo(blocks, ["gmr:kinematic"]), acts)
     t = res["snaps"][-1]["rootText"]
-    for s in ("Example: strict", "Example: medium", "Example: lenient", "Example values, not recommendations", "The hard-limit choices are examples too", "Hard limit (automatic fail), optional: example values"):
+    for s in ("Example: strict", "Example: medium", "Example: lenient", "Example values, not recommendations", "The hard-limit choices are examples too", "Hard limit (automatic fail), optional. Yours to set: nothing fails until you do", "no limit set"):
         assert s in t, s
     assert "Strict (" not in t and "Not recommendations. Strict, medium and lenient are GUESS" not in t
 

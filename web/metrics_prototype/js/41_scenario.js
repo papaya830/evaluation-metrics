@@ -4,7 +4,7 @@
 //
 // Scenario file layout: "# comment" lines, then one `key: <JSON>` line per top-level key. That is valid YAML, so evalkit loads it like any scenario.
 // shortcut: importing reads only this layout, not hand-written block YAML; upgrade to a YAML parser if people import other layouts.
-const SCENARIO_KEYS = ["name", "tuned", "expect_contact", "contact_pairs", "trigger", "phases", "success", "torso_box", "sanity", "metric_scope", "hard_limits", "basis", "provenance"];
+const SCENARIO_KEYS = ["name", "tuned", "expect_contact", "contact_pairs", "trigger", "phases", "success", "torso_box", "sanity", "metric_scope", "hard_limits", "suggested_limits", "basis", "provenance"];
 // A value the user sets on the Rules page rests on nothing but their choice: its basis becomes a stated guess and the file records that this page wrote it.
 // `drop` lists thresholds that no longer exist (an edited success rule loses the paper's std and wrists/agents options). Returns the doc.
 const USER_BASIS = { basis: "guess", source: "set by the user on the Rules page; no source given" };

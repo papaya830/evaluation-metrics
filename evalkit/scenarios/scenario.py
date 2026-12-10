@@ -55,6 +55,7 @@ class Scenario:
     expect_contact: bool = True
     forbidden_pairs: tuple = ()
     forbidden_tau_m: float = 0.2
+    suggested_limits: dict = field(default_factory=dict)   # metric key -> {value, unit, basis, source}: limits OFFERED to the reader on the Rules page; no verdict uses them
     basis: dict = field(default_factory=dict)      # threshold key -> {basis, source}, from the scenario file's `basis:` (a missing entry is a stated guess)
     origin: dict = field(default_factory=dict)     # threshold key -> where the value used came from (evalkit.thresholds.origin_*)
     source_file: str = None                        # file name the scenario was read from (None: built in code)
@@ -141,6 +142,18 @@ def _read_basis(d: dict) -> dict:
     return {k: TH.check_basis(k, v) for k, v in raw.items()}
 
 
+def _read_suggested_limits(d: dict) -> dict:
+    raw = d.get("suggested_limits") or {}
+    if not isinstance(raw, dict):
+        raise ValueError("suggested_limits must be a mapping from metric key to {value, unit, basis, source}")
+    out = {}
+    for k, v in raw.items():
+        if not isinstance(v, dict) or isinstance(v.get("value"), bool) or not isinstance(v.get("value"), (int, float)) or not v["value"] >= 0 or not isinstance(v.get("unit"), str):
+            raise ValueError(f"suggested_limits.{k} needs a value (a number, 0 or more) and a unit, got {v!r}")
+        out[k] = {"value": v["value"], "unit": v["unit"], **TH.check_basis(f"suggested_limits.{k}", v)}
+    return out
+
+
 def scenario_from_dict(d: dict) -> Scenario:
     for k in ("name", "contact_pairs", "trigger", "phases", "success", "metric_scope"):
         if k not in d:
@@ -170,7 +183,7 @@ def scenario_from_dict(d: dict) -> Scenario:
         success=success, whole_clip_metrics=whole, in_window_metrics=inw,
         tuned=False, expect_contact=bool(d.get("expect_contact", True)),
         forbidden_pairs=_pairs(san.get("forbidden_pairs"), "sanity.forbidden_pairs"),
-        forbidden_tau_m=float(san.get("tau_m", 0.2)), basis=_read_basis(d))
+        forbidden_tau_m=float(san.get("tau_m", 0.2)), basis=_read_basis(d), suggested_limits=_read_suggested_limits(d))
     # `tuned` (kept for old readers) is true only when EVERY threshold is calibrated; a file's own `tuned: true` can no longer make it so,
     # and `tuned: false` (the stubs) stays false
     ents = scn.thresholds()

@@ -49,10 +49,10 @@ def test_the_label_is_rounded_the_way_the_stored_series_is():
 def test_the_config_has_everything_the_viewer_needs_and_the_toggle_hides_the_line():
     base = {"scenario": "hug", "point": "palm", "thresholdCm": 25, "fallFrame": 8, "vals": [1.234, 5.6]}
     on, off, none_point, hs = run(cfgs=[{**base, "show": True}, {**base, "show": False}, {**base, "show": True, "point": None}, {"scenario": "handshake", "point": "wrist", "show": True, "vals": []}])["cfg"]
-    assert on == {"show": True, "scenario": "hug", "point": "palm", "threshold_cm": 25, "fall_frame": 8, "round_decimals": 3}
+    assert on == {"show": True, "scenario": "hug", "point": "palm", "threshold_cm": 25, "fall_frame": 8, "round_decimals": 3, "limit_cm": None, "limit_frames": None}
     assert off["show"] is False and off["point"] == "palm"                         # hidden, everything else kept so the toggle is instant
     assert none_point["show"] is False                                             # a point the viewer cannot draw: no line, whatever the toggle says
-    assert hs == {"show": True, "scenario": "handshake", "point": "wrist", "threshold_cm": None, "fall_frame": None, "round_decimals": 0}
+    assert hs == {"show": True, "scenario": "handshake", "point": "wrist", "threshold_cm": None, "fall_frame": None, "round_decimals": 0, "limit_cm": None, "limit_frames": None}
 
 
 def test_the_page_sends_the_config_to_the_viewer_and_keeps_the_fallback_panes():

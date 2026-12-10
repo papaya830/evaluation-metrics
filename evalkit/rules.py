@@ -24,6 +24,9 @@ SHARE_UNIT = "percent"
 TOP_KEYS = ("rules_version", "interaction_type", "rules")
 RULE_KEYS = ("id", "metric", "must_be", "value", "share_of_window", "hard_limit")
 VALUE_KEYS = ("value", "unit", "source")
+HARD_LIMIT_KEYS = VALUE_KEYS + ("origin", "scenario_file", "scenario_sha256")   # origin: who set the limit; scenario_*: the shipped file a default was adopted from
+LIMIT_ORIGINS = ("reader", "default_adopted")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 SYMBOL = {"at_most": "<=", "at_least": ">="}
 WORDS = {"at_most": "at most", "at_least": "at least"}
@@ -52,12 +55,12 @@ def load_text(text) -> dict:
     return doc
 
 
-def _value_block(v, path, errs):
+def _value_block(v, path, errs, allowed=VALUE_KEYS):
     if not isinstance(v, dict):
         errs.append(f"{path}: must be a mapping with value, unit, source")
         return None
     for k in v:
-        if k not in VALUE_KEYS:
+        if k not in allowed:
             errs.append(f"{path}.{k}: unknown key")
     for k in VALUE_KEYS:
         if k not in v:
@@ -69,6 +72,20 @@ def _value_block(v, path, errs):
     if "source" in v and v["source"] not in SOURCES:
         errs.append(f"{path}.source: must be one of {', '.join(SOURCES)}")
     return v
+
+
+def _check_limit_origin(hl, path, errs):
+    """origin is optional (a file without it reads as set by the reader); a default adopted by the reader names the shipped scenario file and its sha256."""
+    origin = hl.get("origin", "reader")
+    if origin not in LIMIT_ORIGINS:
+        errs.append(f"{path}.origin: must be one of {', '.join(LIMIT_ORIGINS)}")
+    if origin == "default_adopted":
+        if not isinstance(hl.get("scenario_file"), str) or not NAME_RE.match(hl.get("scenario_file", "")):
+            errs.append(f"{path}.scenario_file: a default adopted by the reader names the scenario file it came from")
+        if not isinstance(hl.get("scenario_sha256"), str) or not SHA256_RE.match(hl.get("scenario_sha256", "")):
+            errs.append(f"{path}.scenario_sha256: must be the 64 hex digits of that file's sha256")
+    elif "scenario_file" in hl or "scenario_sha256" in hl:
+        errs.append(f"{path}: scenario_file and scenario_sha256 belong to origin default_adopted only")
 
 
 def validate(doc, tables) -> dict:
@@ -123,7 +140,9 @@ def validate(doc, tables) -> dict:
         elif same and isinstance(v, dict) and isinstance(v.get("unit"), str) and v["unit"] not in keys[m]:
             errs.append(f"{p}.value.unit: {v['unit']!r} differs from the unit of {m} in the data ({', '.join(repr(u) for u in sorted(keys[m]))})")
         if "hard_limit" in r:   # the automatic-fail value: same unit as the target, and PAST it (above for at_most, below for at_least)
-            hl = _value_block(r["hard_limit"], f"{p}.hard_limit", errs)
+            hl = _value_block(r["hard_limit"], f"{p}.hard_limit", errs, HARD_LIMIT_KEYS)
+            if isinstance(hl, dict):
+                _check_limit_origin(hl, f"{p}.hard_limit", errs)
             if isinstance(hl, dict) and isinstance(v, dict) and isinstance(hl.get("value"), (int, float)) and isinstance(v.get("value"), (int, float)):
                 if hl.get("unit") != v.get("unit"):
                     errs.append(f"{p}.hard_limit.unit: must equal the unit of the target ({v.get('unit')!r})")
@@ -227,7 +246,11 @@ def _num_text(x) -> str:
 
 
 def _vtext(v) -> str:
-    return "{value: %s, unit: %s, source: %s}" % (_num_text(v["value"]), v["unit"] if v["unit"] != "" else "''", v["source"])
+    out = "{value: %s, unit: %s, source: %s" % (_num_text(v["value"]), v["unit"] if v["unit"] != "" else "''", v["source"])
+    for k in HARD_LIMIT_KEYS[len(VALUE_KEYS):]:   # only a hard limit carries these
+        if k in v:
+            out += f", {k}: {v[k]}"
+    return out + "}"
 
 
 def dump(doc) -> str:

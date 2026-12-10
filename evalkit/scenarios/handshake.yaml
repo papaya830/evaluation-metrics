@@ -28,3 +28,7 @@ basis:                  # what each value rests on (guess | reported | observed 
   success.dist_m: {basis: reported, source: "Beyond Mimicry Table 3 as quoted in docs/metrics.pdf (hands closer than 0.3 m); the paper itself is not checked"}
   success.min_frames: {basis: reported, source: "Beyond Mimicry Table 3 as quoted in docs/metrics.pdf (at least 10 consecutive frames); the paper itself is not checked"}
   success.max_std_m: {basis: reported, source: "Beyond Mimicry Table 3 as quoted in docs/metrics.pdf (stable contact); as written on distances it cannot fail"}
+suggested_limits:      # OFFERED to the reader on the Rules page, never applied: nothing fails until the reader sets a limit or presses "Use the suggested limit"
+  hand_gap_wrist_rr_handshake: {value: 40, unit: cm, basis: guess, source: "the first of the example hard limits in configs/demo.yaml; our own choice, not checked against any source"}
+  sphere_inter_robot_penetration: {value: 10, unit: cm, basis: guess, source: "the first of the example hard limits in configs/demo.yaml; our own choice, not checked against any source"}
+  foot_penetration_max_depth: {value: 5, unit: cm, basis: guess, source: "the first of the example hard limits in configs/demo.yaml; our own choice, not checked against any source"}

@@ -7,7 +7,7 @@ const DEMO = window.EM_DEMO || null;   // set only in the demo build (demo.js): 
 const BUILDER_SPEC = window.EM_DATA.spec;
 const PRESETS = window.EM_DATA.presets;   // web/presets/*.json, embedded at build time
 
-const st = { fall: { rule: "A", pelvis: "", min: "", force: "" }, rules: {}, rulesErr: [], rulesNote: "", clip: null, method: 0, frame: 0, play: false, speed: 1, all: false, focus: null, applied: null, applying: false, type: null, add: null };
+const st = { fall: { rule: "A", pelvis: "", min: "", force: "", chosen: false }, rules: {}, rulesErr: [], rulesNote: "", clip: null, method: 0, frame: 0, play: false, speed: 1, all: false, focus: null, applied: null, applying: false, type: null, add: null };
 const CURVE_KEYS = CONFIG.curveKeys;   // rows that have an exported per-frame curve (handshake hand gap)
 let ui = {}, raf = 0, last = 0;
 
@@ -49,8 +49,14 @@ const readerThresholdCm = (lim) => (lim && lim.src === "your passing target" ? l
 const nn = (v) => (v === undefined || v === null ? null : v);
 function measureConfig(o) {
   return { show: !!o.show && nn(o.point) !== null, scenario: o.scenario === "hug" ? "hug" : "handshake", point: o.point || "wrist", threshold_cm: nn(o.thresholdCm), fall_frame: nn(o.fallFrame),
-    round_decimals: seriesDecimals(o.vals) };
+    round_decimals: seriesDecimals(o.vals), limit_cm: nn(o.limitCm), limit_frames: o.limitFrames || null };   // limit_*: only the reader's own hard limit (typed or adopted); null draws the line neutral
 }
+
+// ---- the reader's hard limit (automatic fail): where it came from, and the words for it ----------------------------------------------------------------------------
+// Nothing fails without one. It is typed by the reader, or it is the suggested limit of the scenario file adopted by the reader's click; the tool's own default is never one.
+const limitOriginText = (hl) => (hl && hl.origin === "default_adopted" ? "default adopted by you" : "typed by you");
+const limitBasisText = (hl) => limitOriginText(hl) + ", basis " + (hl.source || "not recorded") + (hl.scenario_sha256 ? ", from " + hl.scenario_file + " sha256 " + hl.scenario_sha256.slice(0, 12) : "");
+const secText = (f, fps) => (f / fps).toFixed(2) + " s";
 
 // ---- thresholds: the basis and the origin the report recorded for each threshold (meta.thresholds, attached to the table as table.thresholds by evalkit/page_data.py) ----
 // A value is shown the way evalkit.thresholds.format_value writes it (30.0 -> "30"); the metric -> thresholds table is DATA.threshold_map, the one in evalkit.thresholds.

@@ -90,6 +90,7 @@ svg .na { fill: var(--muted); font-size: 12px; font-weight: 600; }
 .vpane { height: 120px; display: flex; align-items: center; justify-content: center; text-align: center; color: #fff; border-radius: 8px; margin: 6px 0; padding: 8px; }
 .vpick { display: flex; flex-direction: column; gap: 6px; align-items: stretch; } .vpick button { text-align: left; }
 .strip .flag { position: absolute; top: 0; bottom: 0; width: 3px; background: #D9822B; }
+.strip .failtick { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--fail, #b3261e); z-index: 2; }   /* a frame past the reader's hard limit */
 .sidetab { writing-mode: vertical-rl; padding: 12px 8px; display: flex; gap: 10px; align-items: center; }
 @media (max-width: 860px) { .vlayout { flex-direction: column; } .vlayout > .wcard:last-child { width: auto; } }
 .rlayout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; } @media (max-width: 860px) { .rlayout { grid-template-columns: minmax(0, 1fr); } }

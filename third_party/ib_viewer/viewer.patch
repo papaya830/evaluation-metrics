@@ -1,6 +1,6 @@
 --- a/integrations/godot/viewer.gd
 +++ b/integrations/godot/viewer.gd
-@@ -64,6 +64,27 @@
+@@ -64,6 +64,31 @@ var actor_meshes: Dictionary = {}
  var actor_rigs: Dictionary = {}
  var avatars: Dictionary = {}
  var autoplay := false
@@ -13,6 +13,8 @@
 +var measure_point := "wrist"   # wrist (the wrist body origin) or palm (the model's palm site)
 +var measure_threshold := -1.0   # the reader's target in cm, drawn as a neutral tick; negative: none
 +var measure_fall_frame := -1   # from this frame on the label says "(after the fall)"
++var measure_limit_cm := -1.0   # the reader's hard limit in cm, for the label; negative: none set
++var measure_limit_frames: Dictionary = {}   # frame -> true: the frames the page found past the reader's limit; the line is red on them and says "past limit"
 +var measure_decimals := -1   # round the value to this many decimals before the 3 significant digits, like the series the page's chart shows (-1: not at all)
 +var measure_spec := ""
 +var measure_dump := false
@@ -20,6 +22,8 @@
 +var measure_line: MeshInstance3D
 +var measure_halo: MeshInstance3D   # a darker, thicker copy behind the line so it stays readable over the white robots
 +var measure_halos: Array[MeshInstance3D] = []
++var measure_red: StandardMaterial3D   # the line and its end points on a frame past the reader's limit; neutral otherwise
++var measure_neutral: StandardMaterial3D
 +var measure_ends: Array[MeshInstance3D] = []
 +var measure_label: Label3D
 +var measure_tick: MeshInstance3D
@@ -28,7 +32,7 @@
  var exit_at_end := false
  var follow := false
  var fixed_camera := false
-@@ -107,6 +128,15 @@
+@@ -107,6 +132,15 @@ func _ready() -> void:
  	_make_camera()
  	_make_controls()
  	var args := OS.get_cmdline_user_args()
@@ -44,7 +48,7 @@
  	if args.size() < 2 or args[0] != "--source":
  		_set_status("Pass --source with a replay file or local WebSocket URL.")
  		return
-@@ -124,6 +154,15 @@
+@@ -124,6 +158,15 @@ func _ready() -> void:
  			if option == "--no-controls":
  				row.visible = false
  			rest = rest.slice(1)
@@ -60,7 +64,7 @@
  		elif option == "--caption" and rest.size() >= 2:
  			caption.text = rest[1]
  			caption.visible = true
-@@ -183,12 +222,27 @@
+@@ -183,12 +226,27 @@ func _ready() -> void:
  	if location.begins_with("ws://127.0.0.1:"):
  		mode = "live"
  		_set_status("Live   waiting for simulation")
@@ -89,7 +93,7 @@
  
  
  func _warn(text: String) -> void:
-@@ -403,6 +457,7 @@
+@@ -403,6 +461,7 @@ func _seek(time: float) -> void:
  	index = maxi(0, low - 1)
  	_draw_sample(frames[index])
  	timeline.set_value_no_signal(playhead)
@@ -97,7 +101,7 @@
  	_set_status("Replay   %.2f / %.2f s   tick %d" % [
  		playhead, float(frames.back().time_s), last_tick
  	])
-@@ -413,6 +468,7 @@
+@@ -413,6 +472,7 @@ func _set_playing(value: bool) -> void:
  		_seek(float(frames[0].time_s))
  	playing = value
  	play.text = "Pause" if value else "Play"
@@ -105,7 +109,7 @@
  
  
  func _draw_sample(sample: Dictionary) -> void:
-@@ -437,7 +493,10 @@
+@@ -437,7 +497,10 @@ func _draw_sample(sample: Dictionary) -> void:
  		_frame_view()
  	elif follow:
  		_follow_actors(sample)
@@ -116,7 +120,7 @@
  
  
  func _follow_actors(sample: Dictionary) -> void:
-@@ -474,7 +533,7 @@
+@@ -474,7 +537,7 @@ func _make_actor(actor: String, poses: Dictionary, geometry: Variant) -> Diction
  	if not actor_mesh.is_empty() and FileAccess.file_exists(actor_mesh):
  		var model := GLTFDocument.new()
  		var state := GLTFState.new()
@@ -125,7 +129,7 @@
  		var scene: Node = model.generate_scene(state) if loaded == OK else null
  		if scene == null:
  			_warn("Mesh file could not be loaded for actor %s: %s (error %d). Bodies are drawn as markers." % [
-@@ -608,7 +667,7 @@
+@@ -608,7 +671,7 @@ func _frame_view() -> void:
  		box = box.expand(point)
  	focus = box.get_center()
  	if not fixed_camera:
@@ -134,7 +138,7 @@
  	_position_camera()
  
  
-@@ -622,6 +681,7 @@
+@@ -622,6 +685,7 @@ func _unhandled_input(event: InputEvent) -> void:
  		angle -= event.relative.x * 0.009
  		_position_camera()
  	elif event is InputEventMouseButton and event.pressed:
@@ -142,7 +146,7 @@
  		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
  			distance = maxf(0.35, distance * 0.88)
  		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-@@ -629,6 +689,7 @@
+@@ -629,6 +693,7 @@ func _unhandled_input(event: InputEvent) -> void:
  		_position_camera()
  	elif event is InputEventKey and event.pressed and not event.echo:
  		if event.keycode == KEY_F:
@@ -150,7 +154,7 @@
  			_frame_view()
  		elif not frames.is_empty():
  			if event.keycode == KEY_SPACE:
-@@ -1001,3 +1062,349 @@
+@@ -1001,3 +1066,366 @@ func _make_controls() -> void:
  	timeline.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  	timeline.value_changed.connect(_seek)
  	row.add_child(timeline)
@@ -312,6 +316,8 @@
 +	var text := _sig3(shown) + " cm"
 +	if measure_fall_frame >= 0 and index >= measure_fall_frame:
 +		text += " (after the fall)"
++	if measure_limit_frames.has(index):
++		text += " (past limit)"
 +	return text
 +
 +
@@ -398,6 +404,9 @@
 +		measure_halos.append(halo)
 +	measure_label = _measure_text(44)
 +	measure_tick_label = _measure_text(28)
++	measure_neutral = material
++	measure_red = _measure_material()
++	measure_red.albedo_color = Color("#ff3b30")   # only ever used for a frame past a limit the reader set
 +
 +
 +func _measure_hide() -> void:
@@ -441,6 +450,12 @@
 +		measure_halos[k].scale = Vector3.ONE * (unit / 2.7) * 2.3
 +		measure_ends[k].global_position = a if k == 0 else b
 +		measure_halos[k].global_position = a if k == 0 else b
++	var past := measure_limit_frames.has(index)
++	var line_material := measure_red if past else measure_neutral
++	measure_line.material_override = line_material
++	for k in 2:
++		measure_ends[k].material_override = line_material
++	measure_label.modulate = Color("#ff6b61") if past else Color("#f4f6f8")
 +	measure_label.text = str(m.label)
 +	measure_label.pixel_size = unit * 0.0019
 +	measure_label.global_position = (a + b) * 0.5 + Vector3(0, 0.05 * unit, 0)
@@ -485,13 +500,19 @@
 +	measure_decimals = int(config["round_decimals"]) if config.get("round_decimals") != null else -1
 +	measure_threshold = float(config["threshold_cm"]) if config.get("threshold_cm") != null else -1.0
 +	measure_fall_frame = int(config["fall_frame"]) if config.get("fall_frame") != null else -1
++	measure_limit_cm = float(config["limit_cm"]) if config.get("limit_cm") != null else -1.0
++	measure_limit_frames = {}
++	if config.get("limit_frames") is Array:
++		for f in config["limit_frames"]:
++			measure_limit_frames[int(f)] = true
 +	if not frames.is_empty():
 +		_update_measure(frames[index])
 +
 +
 +func _measure_info_json() -> String:
 +	var out := {"available": not measure_info.is_empty(), "palm": measure_info.get("palm") != null, "on": measure_on, "scenario": measure_scenario, "point": measure_point,
-+		"visible": measure_root != null and measure_root.visible, "threshold_cm": measure_threshold if measure_threshold > 0.0 else null}
++		"visible": measure_root != null and measure_root.visible, "threshold_cm": measure_threshold if measure_threshold > 0.0 else null,
++		"limit_cm": measure_limit_cm if measure_limit_cm >= 0.0 else null, "past_limit": measure_limit_frames.has(index)}
 +	if not measure_last.is_empty():
 +		out["value_cm"] = measure_last.value_cm
 +		out["label"] = measure_last.label

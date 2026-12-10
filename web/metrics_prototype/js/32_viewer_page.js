@@ -121,28 +121,76 @@ function flagsOf(r) {
   return { lim, flags: r.replay === "hand_gap" ? frames.filter((f) => vals[f] > lim.cm) : [], worst, best, note: r.replay === "hand_gap" ? "Flagged: " + flagText(lim) + "." : "Worst: the robot's hand gap differs most from the scaled human's. Best: it differs least." };
 }
 
-// Every chosen metric (a passing target that has a hard limit) that FAILS on a shown robot run: {i, tl, name, value, unit, frame (null for a whole-clip metric), limit}.
+// ---- negative feedback: only from a limit or a fall rule the READER set ------------------------------------------------------------------------------------------------
+// The reader's hard limit on a robot viewer's hand-gap curve and where the run went past it; null when the reader set none (nothing is then shown as a fail). The frames are
+// RulesCore.framesPastLimit's, the one rule the verdict, the banner, the markers, the red 3D line and the exports share. Window frames only; a value exactly at the limit is not past it.
+function limitFacts(tl) {
+  const ty = tl.kind === "robot" && typeById(tl.type), run = ty && anyRun(tl), cv = run && run.t.curves, c = cv && cv.candidates[candKey(run)];
+  if (!c || !Array.isArray(c.windows)) return null;
+  const rule = linesDoc(ty).rules.find((x) => x.metric === cv.metric && x.must_be === "at_most" && x.hard_limit);
+  if (!rule) return null;
+  const frames = RulesCore.framesPastLimit(c, rule.hard_limit.value, rule.must_be);
+  let worst = null;
+  for (const w of c.windows) for (let i = w[0]; i < Math.min(w[1], c.values.length); i++) if (worst === null || c.values[i] > c.values[worst]) worst = i;
+  return { rule, hl: rule.hard_limit, limit: rule.hard_limit.value, unit: rule.hard_limit.unit, frames, first: frames.length ? frames[0] : null, worst, worstValue: worst === null ? null : c.values[worst], fps: runWin(run).fps };
+}
+// the frames of every shown robot viewer past the reader's limit (the red ticks on the timeline)
+const failFramesOf = (r) => [...new Set(shownTiles(r).flatMap((tl) => { const f = limitFacts(tl); return f ? f.frames : []; }))].sort((x, y) => x - y);
+// Every shown robot viewer that FAILS the reader's limit: a per-frame hand gap on any robot run (the physics run too), and a whole-clip metric of a kinematic run
+// -> {i, tl, name, value, unit, limit, hl, first, worst (frame, null for a whole-clip metric), fps}
 function viewerFailures(r) {
   const out = [];
   shownTiles(r).forEach((tl, i) => {
-    const run = tl.kind === "robot" ? runOf(tl) : null, ty = typeById(tl.type);
-    if (!run || !ty) return;
-    const doc = linesDoc(ty);
-    if (!doc.rules.some((x) => x.hard_limit)) return;
-    const res = RulesCore.evaluate(doc, ty.id === run.t.header.scenario ? run.t : { ...run.t, header: { ...run.t.header, scenario: ty.id } }), rows = RulesCore.metricRows(run.t);
+    const ty = tl.kind === "robot" && typeById(tl.type);
+    if (!ty || !linesDoc(ty).rules.some((x) => x.hard_limit)) return;
+    const f = limitFacts(tl), run = runOf(tl);
+    if (f && f.first !== null) out.push({ i, tl, name: "hand gap", value: f.worstValue, unit: f.unit, limit: f.limit, hl: f.hl, first: f.first, worst: f.worst, fps: f.fps });
+    if (!run) return;
+    const doc = linesDoc(ty), res = RulesCore.evaluate(doc, ty.id === run.t.header.scenario ? run.t : { ...run.t, header: { ...run.t.header, scenario: ty.id } }), rows = RulesCore.metricRows(run.t);
     res.rows.forEach((row) => {
       const c = row.cells[run.col];
-      if (c.status === "fails") out.push({ i, tl, name: rows[row.rule.metric] ? displayName(rows[row.rule.metric]).toLowerCase() : row.rule.metric, value: c.value, unit: row.rule.value.unit, frame: c.worst_frame === undefined ? null : c.worst_frame, limit: row.rule.hard_limit.value });
+      if (c.status === "fails" && c.first_frame === undefined) out.push({ i, tl, name: rows[row.rule.metric] ? displayName(rows[row.rule.metric]).toLowerCase() : row.rule.metric, value: c.value, unit: row.rule.value.unit, limit: row.rule.hard_limit.value, hl: row.rule.hard_limit, first: null, worst: null, fps: null });
     });
   });
   return out;
 }
-const failText = (f) => "Fails: " + f.name + (f.frame !== null ? " reached " + fmt(f.value) + " " + f.unit + " at frame " + f.frame : " is " + fmt(f.value) + " " + f.unit) + ". Limit " + fmt(f.limit) + " " + f.unit + ".";
-function failBanner(r) {
-  const fs = viewerFailures(r);
+const failText = (f) => "Fails: " + f.name + " went past your hard limit of " + fmt(f.limit) + " " + f.unit + (f.first !== null
+  ? ". First past it at frame " + f.first + " (" + secText(f.first, f.fps) + "); worst " + fmt(f.value) + " " + f.unit + " at frame " + f.worst + " (" + secText(f.worst, f.fps) + ")."
+  : ": the clip's value is " + fmt(f.value) + " " + f.unit + ".");
+// The banner on the Viewer and on Results. onJump: what a jump button does (the Viewer moves its frame; Results opens the Viewer at it).
+function failBanner(r, onJump) {
+  const fs = viewerFailures(r), jump = onJump || ((fr) => { r.frame = fr; vsync(); });
   if (!fs.length) return null;
-  return h("div", { class: "failmsg", role: "alert" }, fs.map((f) => h("div", {}, h("b", { text: failText(f) }), " (" + candName(f.tl.method) + ", Viewer " + (f.i + 1) + ") ",
-    f.frame !== null ? h("button", { class: "small", onclick: () => { r.frame = f.frame; vsync(); } }, "Jump to frame " + f.frame) : null)));
+  return h("div", { class: "failmsg", role: "alert" }, fs.map((f) => h("div", {}, h("b", { text: failText(f) }), " (" + (tileRun(f.tl) || candName(f.tl.method)) + ", Viewer " + (f.i + 1) + ") ",
+    f.first !== null ? h("button", { class: "small", onclick: () => jump(f.first) }, "Jump to first frame past the limit (" + f.first + ")") : null, " ",
+    f.worst !== null ? h("button", { class: "small", onclick: () => jump(f.worst) }, "Jump to worst frame (" + f.worst + ")") : null,
+    h("div", { class: "small", "data-kind": "limit-basis", text: "Limit " + fmt(f.limit) + " " + f.unit + ": " + limitBasisText(f.hl) + "." }))));
+}
+// With no limit set there is nothing negative to show: say so, plainly, and where to set one.
+function limitNote(r) {
+  const robots = shownTiles(r).filter((tl) => tl.kind === "robot" && typeById(tl.type));
+  if (!robots.length || robots.some((tl) => linesDoc(typeById(tl.type)).rules.some((x) => x.hard_limit))) return null;
+  return h("p", { class: "small muted", role: "status", "data-kind": "no-limit", text: "No limit set: nothing here is marked as a fail. Set a hard limit on the Rules page (step 6) to turn on automatic fail feedback." });
+}
+// Physics: a fall banner only from the fall rule the reader chose, in the words of that rule, with the first fall, who fell and the rule's basis. A report made with another rule is
+// not shown as a fail (the page cannot recompute a fall); the default rule A on its own is never a fail here.
+function fallBanners(r) {
+  if (!DEMO || !DEMO.physics) return [];   // only the page with physics runs has a fall to show
+  const tiles = physTiles(r);
+  if (!tiles.length) return [];
+  const f = st.fall;
+  if (!f.chosen) return [h("p", { class: "small muted", role: "status", "data-kind": "no-fall-rule", text: "No fall rule chosen: no fall is marked as a fail. Choose one on the Rules page (Fall rule)." })];
+  return tiles.map((tl) => {
+    const b = physBlock(tl), sel = b.fall.rule_selected, name = (tileRun(tl) || candName(tl.method) + " physics");
+    if (!fallMatches(f, b)) return h("p", { class: "small muted", role: "status", "data-kind": "fall-needs-rerun", text: name + ": you chose rule " + f.rule + ", but this report was made with rule " + (sel ? sel.rule : "A") + ", so no fall is marked until the report is rerun with your rule." });
+    const keys = Object.keys(b.thresholds || {}).filter((k) => (f.rule === "A" ? /^fall\.rule_a\./ : f.rule === "C" ? /^fall\.rule_c\./ : /^fall\.custom\./).test(k));
+    const basis = keys.map((k) => k.replace(/^fall\./, "") + " " + thrValue(b.thresholds[k]) + " (" + b.thresholds[k].basis + ", " + originText(b.thresholds[k].origin) + ")").join("; ");
+    const who = ["robot1", "robot2"].filter((k) => b.fall[k].fell).map((k) => "robot " + k.slice(-1) + " fell at " + fmt(b.fall[k].time_s) + " s");
+    if (!who.length) return h("p", { class: "small muted", role: "status", "data-kind": "no-fall", text: name + ": no fall by your rule (" + (sel ? sel.text : "rule A") + ")." });
+    return h("div", { class: "failmsg", role: "alert", "data-kind": "fall" }, h("b", { text: "Fell: " + name + ": " + who.join(", ") + ". First fall " + fmt(b.fall.first_fall_time_s) + " s (frame " + b.fall.first_fall_frame + ")." }), " ",
+      h("button", { class: "small", onclick: () => { r.frame = b.fall.first_fall_frame; vsync(); } }, "Jump to first fall (" + b.fall.first_fall_frame + ")"),
+      h("div", { class: "small", text: "Your fall rule: " + (sel ? sel.text : "rule A") + ". Basis: " + (basis || "not recorded") + "." }));
+  });
 }
 
 // ---- the viewers ------------------------------------------------------------------------------------------------------------------
@@ -186,7 +234,8 @@ function timeline(r, g, fl) {
   const pct = (f) => (g.n > 1 ? (100 * f) / (g.n - 1) : 0) + "%";
   const strip = h("div", { class: "strip", role: "img", "aria-label": "Interaction window and flagged frames" },
     g.to > g.from ? h("div", { class: "win", title: "interaction window", style: "left:" + pct(g.from) + ";width:" + (100 * (Math.min(g.to, g.n) - 1 - g.from) / (g.n - 1)) + "%" }) : null,
-    fl.flags.map((f) => h("div", { class: "flag", title: "flagged frame " + f, style: "left:" + pct(f) })));
+    fl.flags.map((f) => h("div", { class: "flag", title: "flagged frame " + f, style: "left:" + pct(f) })),
+    failFramesOf(r).map((f) => h("div", { class: "failtick", title: "past your hard limit: frame " + f, "data-frame": f, style: "left:" + pct(f) })));
   const head = h("div", { class: "head" }); strip.append(head);
   const scrub = h("input", { type: "range", min: 0, max: Math.max(0, g.n - 1), step: 1, value: Math.round(r.frame), "aria-label": "Pause at a frame", oninput: (e) => { r.frame = Number(e.target.value); vsync(); } });
   const text = h("span", { class: "small muted" }), play = h("button", { onclick: () => { r.play = !r.play; if (r.play) { if (r.frame >= g.n - 1) r.frame = 0; last = performance.now(); raf = requestAnimationFrame(vtick); } vsync(); } }, "Play");
@@ -198,7 +247,7 @@ function timeline(r, g, fl) {
   return h("div", {}, strip, scrub, text, h("div", { class: "btns" }, play, toWindow,
     h("button", { disabled: near(-1) === null, onclick: go(() => near(-1)) }, "Previous flagged frame"), h("button", { disabled: near(1) === null, onclick: go(() => near(1)) }, "Next flagged frame"),
     h("button", { disabled: fl.worst === null, onclick: go(() => fl.worst) }, "Jump to worst frame"), h("label", { class: "small", text: "Speed " }, speed)),
-    h("p", { class: "small muted", text: windowNote(g) }));
+    h("p", { class: "small muted", text: windowNote(g) + (failFramesOf(r).length ? " Red ticks are the frames past your hard limit." : "") }));
 }
 function vsync() {   // update the moving parts without redrawing, so the slider keeps its focus
   const r = vw(), v = ui.v; if (!v) return;
@@ -307,7 +356,7 @@ function renderViewer() {
     h("p", { class: "small muted", text: DEMO && DEMO.physics ? "Brian's results in his viewer (" + DEMO.viewer3d.label + "): his kinematic reference and his simulator runs. Choose Retargeting and Physics for a viewer with Edit; a choice without data is disabled and says why." : "Start each viewer by choosing its type. Methods: GMR and OmniRetarget for now. Modes: only kinematic replay has results. Policy names are examples: no policy list exists in the repo." }));
   const watch = h("div", { class: "wcard" }, h("h2", { text: "1 · Watch" }), h("div", { class: "vgrid" }, shownTiles(r).map((_, i) => tileView(r, i))), timeline(r, g, fl));
   const t = (shownTiles(r).map(runOf).find(Boolean) || {}).t;
-  const out = h("div", {}, h("h1", { text: "Viewer" }), failBanner(r), h("p", { class: "small muted", text: "Watch one or more runs side by side, then compare their metrics. Each viewer has its own source, type, clip, retargeting method, mode and policy." }),
+  const out = h("div", {}, h("h1", { text: "Viewer" }), failBanner(r), ...fallBanners(r), limitNote(r), h("p", { class: "small muted", text: "Watch one or more runs side by side, then compare their metrics. Each viewer has its own source, type, clip, retargeting method, mode and policy." }),
     setup, h("div", { class: "vlayout" }, watch, summaryPanel(r)), replayCard(r, fl), ...(DEMO && DEMO.physics ? physicsCards(r) : []),
     t ? h("details", { class: "card" }, h("summary", { text: "Report details (from report.json)" }), headerBlock(t), checksLine(t), warningsBlock(t)) : null,
     h("div", { class: "nav" }, h("button", { onclick: () => { location.hash = "#rules"; } }, "Back"), h("button", { class: "primary", onclick: () => { location.hash = "#results"; } }, "Next: see results")));

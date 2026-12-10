@@ -5,20 +5,29 @@
   const MUST_BE = ["at_most", "at_least"], SOURCES = ["guess", "model_guess", "reported", "observed", "calibrated"];
   const SHARE_METRICS = ["hand_gap_wrist_rr_handshake"], SHARE_UNIT = "percent";
   const TOP = ["rules_version", "interaction_type", "rules"], RULE = ["id", "metric", "must_be", "value", "share_of_window", "hard_limit"], VAL = ["value", "unit", "source"];
+  const HL = [...VAL, "origin", "scenario_file", "scenario_sha256"], LIMIT_ORIGINS = ["reader", "default_adopted"], SHA_RE = /^[0-9a-f]{64}$/;   // origin: who set the limit; scenario_*: the shipped file a default was adopted from
   const NAME_RE = /^[A-Za-z0-9_.-]+$/, WORDS = { at_most: "at most", at_least: "at least" };
   const isNum = (x) => typeof x === "number" && isFinite(x);
   const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 
   function metricRows(t) { const m = {}; for (const g of t.groups) if (g.group !== "success") for (const r of g.rows) m[r.key] = r; return m; }
 
-  function valueBlock(v, path, errs) {
+  function valueBlock(v, path, errs, allowed) {
     if (!isObj(v)) { errs.push(path + ": must be a mapping with value, unit, source"); return null; }
-    for (const k of Object.keys(v)) if (!VAL.includes(k)) errs.push(path + "." + k + ": unknown key");
+    for (const k of Object.keys(v)) if (!(allowed || VAL).includes(k)) errs.push(path + "." + k + ": unknown key");
     for (const k of VAL) if (!(k in v)) errs.push(path + "." + k + ": missing");
     if ("value" in v && !isNum(v.value)) errs.push(path + ".value: must be a finite number");
     if ("unit" in v && typeof v.unit !== "string") errs.push(path + ".unit: must be text");
     if ("source" in v && !SOURCES.includes(v.source)) errs.push(path + ".source: must be one of " + SOURCES.join(", "));
     return v;
+  }
+  function checkLimitOrigin(hl, path, errs) {   // origin is optional (no origin reads as set by the reader); an adopted default names the shipped scenario file and its sha256
+    const origin = "origin" in hl ? hl.origin : "reader";
+    if (!LIMIT_ORIGINS.includes(origin)) errs.push(path + ".origin: must be one of " + LIMIT_ORIGINS.join(", "));
+    if (origin === "default_adopted") {
+      if (typeof hl.scenario_file !== "string" || !NAME_RE.test(hl.scenario_file)) errs.push(path + ".scenario_file: a default adopted by the reader names the scenario file it came from");
+      if (typeof hl.scenario_sha256 !== "string" || !SHA_RE.test(hl.scenario_sha256)) errs.push(path + ".scenario_sha256: must be the 64 hex digits of that file's sha256");
+    } else if ("scenario_file" in hl || "scenario_sha256" in hl) errs.push(path + ": scenario_file and scenario_sha256 belong to origin default_adopted only");
   }
   /* tables: the page's tables. -> {ok, errors, doc} */
   function validate(doc, tables) {
@@ -53,7 +62,8 @@
       else if (same.length && isObj(v) && typeof v.unit === "string" && !keys[m].has(v.unit))
         errs.push(p + ".value.unit: '" + v.unit + "' differs from the unit of " + m + " in the data (" + [...keys[m]].sort().map((u) => "'" + u + "'").join(", ") + ")");
       if ("hard_limit" in r) {   // the automatic-fail value: same unit as the target, and PAST it (above for at_most, below for at_least)
-        const hl = valueBlock(r.hard_limit, p + ".hard_limit", errs);
+        const hl = valueBlock(r.hard_limit, p + ".hard_limit", errs, HL);
+        if (isObj(hl)) checkLimitOrigin(hl, p + ".hard_limit", errs);
         if (isObj(hl) && isObj(v) && isNum(hl.value) && isNum(v.value)) {
           if (hl.unit !== v.unit) errs.push(p + ".hard_limit.unit: must equal the unit of the target ('" + v.unit + "')");
           if (r.must_be === "at_most" ? hl.value < v.value : hl.value > v.value) errs.push(p + ".hard_limit.value: must be " + (r.must_be === "at_most" ? "at least" : "at most") + " the target (past it the clip fails)");
@@ -85,6 +95,13 @@
     const cv = t.curves, c = cv && cv.metric === rule.metric && cv.candidates && cv.candidates[cand];
     return c && Array.isArray(c.values) && Array.isArray(c.windows) ? c : null;
   }
+  /* The window frames past the reader's limit, in order: strictly past it (above for at_most, below for at_least), so a value exactly at the limit is not past it. The one place that
+     decides it: the verdict, the banner, the markers on the timeline and chart, the red line in the 3D viewer and every export read these frames. */
+  function framesPastLimit(ser, limit, mustBe) {
+    const out = [];
+    for (const w of ser.windows) for (let i = w[0]; i < Math.min(w[1], ser.values.length); i++) if (mustBe === "at_most" ? ser.values[i] > limit : ser.values[i] < limit) out.push(i);
+    return out;
+  }
   /* Three verdicts per target: "met", "not met", and "fails" (past the optional hard limit). A per-frame metric fails when ANY window frame is past the limit; a whole-clip
      metric fails when its number is. counts gets a `fails` key only when some target has a hard limit, so the older shape is unchanged.
      -> {clip_id, columns, rows:[{rule, cells:[{status, value, reason, worst_frame?, worst_value?, limit?}]}], counts:[{met, evaluated, not_evaluated, fails?}]} */
@@ -113,7 +130,10 @@
             }
             if (rule.hard_limit) {
               const hl = rule.hard_limit.value, probe = c.worst_value !== undefined ? c.worst_value : v;
-              if (rule.must_be === "at_most" ? probe > hl : probe < hl) { c.status = "fails"; c.value = probe; c.limit = hl; }
+              if (ser) {   // per-frame: the frames past the limit, the first of them is where it was crossed
+                const past = framesPastLimit(ser, hl, rule.must_be);
+                if (past.length) { c.status = "fails"; c.value = probe; c.limit = hl; c.first_frame = past[0]; c.first_value = ser.values[past[0]]; c.frames_past_limit = past.length; }
+              } else if (rule.must_be === "at_most" ? probe > hl : probe < hl) { c.status = "fails"; c.value = probe; c.limit = hl; }
             }
           }
         }
@@ -125,6 +145,7 @@
     });
     return { clip_id: t.clip_id, columns: t.columns, rows: out, counts };
   }
+  const limitOriginOf = (hl) => hl.origin || "reader";   // "reader" (typed by the reader) or "default_adopted" (the reader pressed "Use the suggested limit")
   const STATE = { met: "meets target", "not met": "does not meet target", fails: "fails", "not evaluated": "not evaluated" };
   /* One entry per column: every target with its state, value, target, hard limit and (per-frame metrics) worst frame, and a count of each state. This is what the export adds
      to a report.json record as the new key `passing_targets`; nothing existing is touched. */
@@ -133,6 +154,9 @@
     return t.columns.map((column, i) => {
       const targets = res.rows.map((r) => { const c = r.cells[i], v = r.rule.value;
         return { id: r.rule.id, metric: r.rule.metric, must_be: r.rule.must_be, target: v.value, unit: v.unit, hard_limit: r.rule.hard_limit ? r.rule.hard_limit.value : null, state: STATE[c.status],
+                 hard_limit_origin: r.rule.hard_limit ? limitOriginOf(r.rule.hard_limit) : "none", hard_limit_basis: r.rule.hard_limit ? r.rule.hard_limit.source : null,
+                 hard_limit_scenario: r.rule.hard_limit && r.rule.hard_limit.scenario_sha256 ? r.rule.hard_limit.scenario_file + " sha256 " + r.rule.hard_limit.scenario_sha256 : null,
+                 first_frame_past_limit: c.first_frame === undefined ? null : c.first_frame, frames_past_limit: c.frames_past_limit === undefined ? null : c.frames_past_limit,
                  value: c.value === undefined ? null : c.value, worst_frame: c.worst_frame === undefined ? null : c.worst_frame, worst_value: c.worst_value === undefined ? null : c.worst_value }; });
       const n = (s) => targets.filter((x) => x.state === s).length;
       return { column, targets, counts: { meets_target: n("meets target"), does_not_meet_target: n("does not meet target"), fails: n("fails"), not_evaluated: n("not evaluated") } };
@@ -141,7 +165,7 @@
   const evaluateAll = (doc, tables) => tables.filter((t) => t.header.scenario === doc.interaction_type).map((t) => evaluate(doc, t));
   const countText = (k) => "rules met " + k.met + " of " + k.evaluated + (k.not_evaluated ? " (" + k.not_evaluated + " not evaluated)" : "");
   const num = (x) => { const s = String(x); return /e/i.test(s) ? Number(x).toFixed(12).replace(/0+$/, "").replace(/\.$/, "") : s; };
-  const vtext = (v) => "{value: " + num(v.value) + ", unit: " + (v.unit === "" ? "''" : v.unit) + ", source: " + v.source + "}";
+  const vtext = (v) => "{value: " + num(v.value) + ", unit: " + (v.unit === "" ? "''" : v.unit) + ", source: " + v.source + HL.slice(VAL.length).filter((k) => k in v).map((k) => ", " + k + ": " + v[k]).join("") + "}";
   function dump(doc) {
     const L = ["rules_version: " + doc.rules_version, "interaction_type: " + doc.interaction_type, doc.rules.length ? "rules:" : "rules: []"];
     for (const r of doc.rules) {
@@ -201,6 +225,6 @@
     return errs.length ? { ok: false, errors: errs } : { ok: true, doc, errors: [] };
   }
 
-  const api = { validate, evaluate, verdicts, evaluateAll, countText, dump, parse, metricRows, MUST_BE, SOURCES, SHARE_METRICS, SHARE_UNIT, WORDS };
+  const api = { validate, evaluate, verdicts, evaluateAll, framesPastLimit, countText, dump, parse, metricRows, MUST_BE, SOURCES, SHARE_METRICS, SHARE_UNIT, WORDS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.RulesCore = api;
 })(typeof self !== "undefined" ? self : this);

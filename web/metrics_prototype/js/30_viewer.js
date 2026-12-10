@@ -81,7 +81,9 @@ function curveCard(t, lim, mode) {
   sc.labels.forEach((c, k) => {
     const cd = cv.candidates[c], col = candColor(c), vals = cd.values;
     plot.append(poly(t, vals, GAP_STYLE.robot(col, c === sel), sc));
-    if (hard !== null) runsOf(vals.map((v, f) => v > hard && cd.windows.some((w) => f >= w[0] && f < w[1]))).forEach(([a, b]) => plot.append(poly(t, vals.slice(Math.max(0, a - 1), b), GAP_STYLE.failSeg, sc, Math.max(0, a - 1))));   // the frames past the hard limit, in red on the curve
+    const past = hard === null ? [] : RulesCore.framesPastLimit(cd, hard, "at_most"), pastSet = new Set(past);   // the same frames as the banner, the timeline ticks and the 3D line
+    if (hard !== null) runsOf(vals.map((v, f) => pastSet.has(f))).forEach(([a, b]) => plot.append(poly(t, vals.slice(Math.max(0, a - 1), b), GAP_STYLE.failSeg, sc, Math.max(0, a - 1))));   // the frames past the hard limit, in red on the curve
+    if (past.length) svg.append(sv("circle", { class: "firstpast", cx: chartX(t, past[0]), cy: y(vals[past[0]]), r: 6, fill: "none", stroke: "#b3261e", "stroke-width": 2.5 }, sv("title", { text: candName(c) + " first past the hard limit: frame " + past[0] + " (" + (past[0] / fps).toFixed(2) + " s)" })));
     let best = null;
     cd.windows.forEach((w) => { for (let i = w[0]; i < Math.min(w[1], vals.length); i++) { if (best === null || vals[i] < vals[best]) best = i; } });
     if (best !== null) svg.append(sv("circle", { cx: chartX(t, best), cy: y(vals[best]), r: 4, fill: col, stroke: "var(--card)", "stroke-width": 1.5 }, sv("title", { text: candName(c) + " closest frame " + best + ": " + String(vals[best]) + " cm" })));
@@ -107,6 +109,7 @@ function curveCard(t, lim, mode) {
     far ? null : li(swLine(GAP_STYLE.threshold), "threshold " + fmt(thr) + " cm (" + srcWord + ")"),
     hard === null ? null : li(swLine(GAP_STYLE.limit), "hard limit " + fmt(hard) + " cm (automatic fail)"),
     hard === null ? null : li(swLine(GAP_STYLE.failSeg), "red on a curve: frames past the hard limit"),
+    hard === null ? null : li(sw(sv("circle", { cx: 15, cy: 6, r: 5, fill: "none", stroke: "#b3261e", "stroke-width": 2 })), "red ring: the first frame past the hard limit"),
     w0 ? li(swBox(GAP_STYLE.windowFill), "interaction window (frames " + w0[0] + " to " + (w0[1] - 1) + ", " + candName(sel) + ")") : null,
     holdDrawn ? li(swBox(GAP_STYLE.holdFill), "hold phase") : null,
     li(swDots(cols), far ? "closest to the human (dot on a curve)" : "closest frame (dot on a curve)"),

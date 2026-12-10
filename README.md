@@ -675,6 +675,13 @@ checks before writing anything. Outputs: `<work>/common`, `<work>/reports/<clip>
 - *Effort.* Reported only when the simulation declares `effort_receipts: per_tick` (missing receipts are then refused as inconsistent); with
   `none` or no declaration it is "not available" with the reason, never 0 N m or 0 %.
 
+### Negative feedback: only from a limit or a fall rule you set
+A run is shown as failed only when the reader has set a hard limit on the Rules page (step 6) or chosen a fall rule; the tool's own default verdict never fails, colours or ranks a run.
+- *Hard limit.* Typed, picked from the shipped example values, or the scenario file's `suggested_limits` adopted with the button "Use the suggested limit (X, basis)". Until one of those, the page says "no limit set" and nothing is red. A frame is past the limit when its hand gap inside the interaction window is strictly above it (a value exactly at the limit is not past it). The banner (Viewer and Results), the red ticks on the timeline, the red ring and segments on the chart, the red 3D line labelled "(past limit)" and every export read the same frames (`RulesCore.framesPastLimit`). Each export row records the limit, its origin (`reader`, or `default_adopted` with the scenario file and its sha256), its basis (guess, reported, observed or calibrated), the first frame and time past it, the worst value and frame, and the result; without a limit the cell says "no limit set".
+- *Suggested limits* (`suggested_limits:` in `evalkit/scenarios/*.yaml`, each with a basis and a source text) are offered only. Beside a limit that differs from the suggestion the page prints, in muted text, whether the suggested limit would or would not have failed each run; that text is never red and never ranks anything.
+- *Fall.* The fall banner appears only after you press a fall-rule button, in the words of that rule with its basis, the first fall time and which robot fell. A report made with another rule is not shown as a fall (the page cannot recompute one); it says so.
+- The red line needs the viewer build made from `third_party/ib_viewer/viewer.patch` (`limit_cm` and `limit_frames` in `setMeasure`); an older build draws the line neutral.
+
 ## Physics metrics (partial, step 7 completes them)
 `evalkit/metrics/physics.py`: `global_tracking_error`, `fall_check`, `mutual_fall_check` (PDF 3.3, 3.4, 5.2) take a
 reference and a physics-output clip; they raise `SourceError` for the wrong source and `PinnedRootError` when

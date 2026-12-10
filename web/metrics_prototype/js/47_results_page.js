@@ -33,6 +33,9 @@ function physicsRows(x) {
     r("First fall (either robot)", "s", f.first_fall_time_s, f.first_fall_time_s === null ? "no fall by the rule in force" : "frame " + f.first_fall_frame + "; rule: " + f.robot1.rule, th(...fallKeysFor(b))),
     ...(f.default_rule && f.rule_selected && !f.rule_selected.is_default ? [r("First fall by the default rule A", "s", f.default_rule.first_fall_time_s, f.default_rule.first_fall_time_s === null ? "no fall by rule A" : "frame " + f.default_rule.first_fall_frame + "; rule: " + f.default_rule.text, th("fall.rule_a.pelvis_z_m", "fall.rule_a.min_duration_s"))] : []),
     ...["robot1", "robot2"].map((k, i) => r("Robot " + (i + 1) + " falls at", "s", f[k].time_s, f[k].fell ? "" : "never (rule " + (f.rule_selected ? f.rule_selected.rule : "A") + ")", th(...fallKeysFor(b)))),
+    (() => { const lf = limitFacts(x.tl);   // the reader's hard limit on this run's hand gap: only a limit the reader set; otherwise "no limit set"
+      return r("Hand gap: your hard limit", "cm", lf ? lf.limit : null, !lf ? "no limit set" : limitBasisText(lf.hl) + "; " + (lf.first === null ? "within the limit (worst " + fmt(lf.worstValue) + " cm at frame " + lf.worst + ")"
+        : "FAILS: first past it at frame " + lf.first + " (" + secText(lf.first, lf.fps) + "); worst " + fmt(lf.worstValue) + " cm at frame " + lf.worst + " (" + secText(lf.worst, lf.fps) + ")")); })(),
     r("Hand gap, window mean, physics output", "cm", g.physics_window_mean, [g.mark, g.not_observed_mark, gp].filter(Boolean).join("; ")),
     r("Hand gap, window mean before the first fall, physics output", "cm", g.physics_window_mean_before_fall, gp),
     r("Hand gap, window mean after the first fall, physics output", "cm", g.physics_window_mean_after_fall, [g.physics_window_mean_after_fall === null ? "" : "measured after a fall", gp].filter(Boolean).join("; ")),
@@ -84,6 +87,17 @@ function pngOf(p, runs) {   // an image of one chart: title above, the runs belo
   });
 }
 
+// the reader's hard limit of one line for one run, as export text and as separate values: the limit, who set it and its basis, where the run first went past it, the worst value and the
+// result. A line with no limit (or no line) says "no limit set" and nothing else: no fail is ever recorded without a limit the reader set.
+function limitRecord(dt, fps) {
+  const hl = dt && dt.rule.hard_limit;
+  if (!hl) return { limit: "no limit set", limitLong: NO_LIMIT_ROW };
+  const c = dt.cell, worstV = c.worst_value !== undefined ? c.worst_value : c.value, res = c.status === "fails" ? "fails" : c.status === "not evaluated" ? "not evaluated" : "within limit", t = (f) => (f / fps).toFixed(3);
+  return { limit: fmt(hl.value) + " " + hl.unit + " (" + limitBasisText(hl) + "): " + res + (c.first_frame !== undefined ? "; first past it at frame " + c.first_frame + " (" + t(c.first_frame) + " s)" : "")
+      + (worstV !== null && worstV !== undefined ? "; worst " + fmt(worstV) + (c.worst_frame !== undefined ? " at frame " + c.worst_frame : "") : ""),
+    limitLong: [fmt(hl.value) + " " + hl.unit, limitOriginText(hl).replace(" by you", ""), hl.source, c.first_frame === undefined ? "" : c.first_frame, c.first_frame === undefined ? "" : t(c.first_frame),
+      worstV === null || worstV === undefined ? "" : worstV, c.worst_frame === undefined ? "" : c.worst_frame, res] };
+}
 // everything the export panel can produce for the chosen runs and ticks. The kinematic files (summary, flagged frames, charts) list the kinematic viewers only;
 // the physics viewers go to their own file, so a physics run is never given the kinematic run's values.
 function exportModel(m) {
@@ -93,7 +107,7 @@ function exportModel(m) {
     defThr: (() => { const d = m.ty && kin.map((x) => lineDetails(m.ty, x, row.key)).find(Boolean); return d ? (d.def && d.def.label ? d.def.label : "no default threshold for this metric") : ""; })(),
     cells: kin.map((x) => { const c = s.cell(x, row), dt = m.ty ? lineDetails(m.ty, x, row.key) : null, u = dt && dt.rule.value.unit ? " " + dt.rule.value.unit : "", y = dt && dt.yours, d = dt && dt.def && !dt.def.unavailable ? dt.def : null;
       // your line's detail and the tool's default for this run, as text (table CSV) and as separate values (long CSV)
-      return { value: c.n, status: c.chip[1], yours: y ? closenessText(y, u) : "", def: dt ? defaultText(dt.def) : "",
+      return { value: c.n, status: c.chip[1], yours: y ? closenessText(y, u) : "", def: dt ? defaultText(dt.def) : "", ...limitRecord(dt, x.run && runWin(x.run).fps),
         long: dt ? [y ? y.closest : "", y && y.n !== null ? y.under : "", y ? y.margin : "", d ? (d.success ? "yes" : "no") : "", d ? d.label : (dt.def ? "" : "no default threshold for this metric"),
           d && d.closest !== null ? d.closest : "", d ? d.under : "", d && d.margin !== null ? d.margin : ""] : null }; }) }))) : [];
   return { sel, kin, phys, runs, rows, s, physRuns: phys.map(runMeta), physRows: phys.flatMap(physicsRows) };
@@ -235,11 +249,12 @@ function targetsCard(ty, robots) {
     doc.rules.map((rule, k) => { const m = rows0[rule.metric];
       return h("div", { class: "grid row", style }, h("span", { text: m ? displayName(m) : rule.metric }),
         h("span", { text: RulesCore.WORDS[rule.must_be] + " " + fmt(rule.value.value) + (rule.value.unit ? " " + rule.value.unit : "") }),
-        h("span", { text: rule.hard_limit ? "fails past " + fmt(rule.hard_limit.value) + " " + rule.hard_limit.unit : "none" }),
+        h("span", { "data-kind": rule.hard_limit ? "limit" : "no-limit" }, rule.hard_limit ? "fails past " + fmt(rule.hard_limit.value) + " " + rule.hard_limit.unit : "no limit set", rule.hard_limit ? h("div", { class: "small muted", text: limitBasisText(rule.hard_limit) }) : null),
         ...results.map(({ x, res }) => { const c = res.rows[k].cells[x.run.col], u = rule.value.unit ? " " + rule.value.unit : "", dt = lineDetails(ty, x, rule.metric);
           return h("span", {}, statusChip(c), " ", c.status === "not evaluated" ? null : h("span", { class: "mono", text: fmt(c.value) + u }),
             dt && dt.yours ? h("div", { class: "small muted", "data-kind": "yours" }, "yours: " + closenessText(dt.yours, u)) : null,
             h("div", { class: "small muted", "data-kind": "default" }, defaultText(dt && dt.def)),
+            c.first_frame !== undefined ? h("div", { class: "small", "data-kind": "first-past" }, "first past your limit at frame " + c.first_frame + " (" + secText(c.first_frame, x.run.t.header.fps) + ") ", h("button", { class: "small", onclick: open(c.first_frame), "aria-label": "Open the Viewer at frame " + c.first_frame + " (first past the limit)" }, "Open at frame " + c.first_frame)) : null,
             c.worst_frame !== undefined ? h("div", { class: "small" }, "worst " + fmt(c.worst_value) + u + " at frame " + c.worst_frame + " ", h("button", { class: "small", onclick: open(c.worst_frame), "aria-label": "Open the Viewer at frame " + c.worst_frame + " (" + candName(x.tl.method) + ", " + (m ? displayName(m) : rule.metric) + ")" }, "Open at frame " + c.worst_frame)) : null); })); }));
 }
 function renderResults() {
@@ -260,6 +275,7 @@ function renderResults() {
     clipSwitch(), h("button", { "aria-expanded": String(r.open), onclick: () => { r.open = !r.open; r.msg = ""; render(); } }, "Export")),
     r.open ? (ety ? exportPanel(m) : h("p", { class: "small", role: "status", text: "Nothing to export: no viewer shows a run with results." })) : null,
     h("h2", { text: "What each viewer is showing" }), h("div", { class: "vgrid" }, shownTiles(vw()).map((tl, i) => (tl.kind ? viewerCard(tl, i) : null)).filter(Boolean)),
+    failBanner(vw(), (f) => { vw().frame = f; location.hash = "#viewer"; }), ...fallBanners(vw()), limitNote(vw()),
     ty ? targetsCard(ty, robots) : null,
     thresholdsCard(first && first.run && first.run.t, (ex.find((x) => x.phys) || {}).phys),
     ty ? h("div", { class: "rlayout" }, h("div", { class: "wcard" }, h("h3", { text: "Metrics" }), h("p", { class: "small muted", text: on.filter((s) => all.some((x) => x.scope === s)).length + " of " + all.length + " ticked" }),

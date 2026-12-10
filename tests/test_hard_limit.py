@@ -158,7 +158,8 @@ def test_the_viewer_says_which_metric_fails_where_and_by_how_much(tmp_path):
     acts = [*TO_LINES, {"change": "Metric", "target": {"value": GAP}}, {"input": "Value", "value": "20"}, {"input": "Hard limit", "value": "30"}, {"button": "Add line"}, {"hash": "#viewer"}]
     res = _page_run(tmp_path, rep, {"actions": acts}, curves=[curves])
     txt = res["snaps"][-1]["rootText"]
-    assert "Fails: hand gap reached 37 cm at frame 20. Limit 30 cm." in txt and "GMR" in txt        # the metric, the amount, the worst frame, the limit
+    assert "Fails: hand gap went past your hard limit of 30 cm. First past it at frame 20 (0.67 s); worst 37 cm at frame 20 (0.67 s)." in txt and "GMR" in txt   # the metric, the limit, the first frame, the worst value and frame
+    assert "Limit 30 cm: typed by you, basis guess." in txt                                              # who set it and its basis
     assert "hard limit 30 cm" in txt                                                                    # its own line on the chart, and in the legend
     bad = _page_run(tmp_path, rep, {"actions": [*TO_LINES, {"change": "Metric", "target": {"value": GAP}}, {"input": "Value", "value": "20"}, {"input": "Hard limit", "value": "10"}, {"button": "Add line"}, {"hash": "#viewer"}]}, curves=[curves])
     assert "The hard limit must be at least the target" in bad["snaps"][-2]["rootText"] and "Fails:" not in bad["snaps"][-1]["rootText"]   # refused, so nothing fails
