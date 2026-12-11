@@ -21,8 +21,8 @@ ROBOT_YAML = {"robot": "mini", "foot_links": ["left_ankle_roll_link", "right_ank
                             "right_wrist": "right_wrist_yaw_link", "left_ankle": "left_ankle_roll_link", "right_ankle": "right_ankle_roll_link"}}
 
 
-@pytest.fixture
-def run(tmp_path):
+def make_run(tmp_path):
+    """(an evaluate request, the fixture folder): a made-up reference, model, import and robot profile."""
     d = write_fixture(tmp_path)
     jm_file = d / "import" / "joint-motion.json"
     jm = json.loads(jm_file.read_text())
@@ -34,7 +34,12 @@ def run(tmp_path):
     robot = tmp_path / "mini.yaml"
     robot.write_text(yaml.safe_dump(ROBOT_YAML))
     return {"reference": str(d / "reference.json"), "model": str(d / MODEL), "human_import": str(d / "import"), "clip": "999", "method": "ib_gmr", "robot": str(robot),
-            "scenario": "handshake", "out": str(tmp_path / "evaluation")}
+            "scenario": "handshake", "out": str(tmp_path / "evaluation")}, d
+
+
+@pytest.fixture
+def run(tmp_path):
+    return make_run(tmp_path)[0]
 
 
 def test_the_evaluator_is_found_through_its_entry_point_group():
