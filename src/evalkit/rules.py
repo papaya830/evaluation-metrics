@@ -328,6 +328,9 @@ def attach_curves(tables, curves, records=()) -> None:
     (tools/export_gap_curves.py, one per clip: the kinematic series of every column and the metric they belong to). For every simulated run of `records` (report.json records with a
     `physics_ib` block, primary keypoint profile) the series is read from the block (`interaction.series_cm.physics`, rounded to 4 decimals as the page does) and added as
     "<column>_physics_<controller>" with the window of its kinematic series; a candidate the document already holds is kept. A table whose clip has no curves document is left as it is."""
+    from .schemas import check as check_schema
+    for c in curves:
+        check_schema(c, "gap_curves", "gap_curves.json")
     by_clip = {str(c["clip_id"]): c for c in curves}
     profiles = {r.get("keypoint_profile") for r in records}
     primary = "anatomical" if "anatomical" in profiles else next((r.get("keypoint_profile") for r in records), None)

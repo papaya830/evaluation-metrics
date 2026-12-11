@@ -55,3 +55,38 @@ def test_a_newer_report_names_the_versions(tmp_path):
     f.write_text(json.dumps([rec(schema="interaction-eval.report.v9", schema_version=9)]))
     with pytest.raises(ValueError, match="version 9.*up to version 1"):
         read_records([f])
+
+
+# ---- the other documents: physics_ib, gap_curves.json, the page data --------------------------------------------------------------------------
+
+def test_every_family_has_an_id_and_a_version_and_the_plugin_lists_them():
+    from evalkit.plugin import get_evaluator
+    assert {f: SC.schema_id(f) for f in SC.FAMILIES} == {"report": "interaction-eval.report.v1", "physics_ib": "interaction-eval.physics-ib.v1",
+                                                         "gap_curves": "interaction-eval.gap-curves.v1", "page_data": "interaction-eval.page-data.v1"}
+    listed = get_evaluator().info()["schemas"]
+    assert all(listed[f]["id"] == SC.schema_id(f) and listed[f]["version"] == 1 for f in SC.FAMILIES)
+
+
+def test_the_page_data_carries_its_schema_first():
+    from evalkit.page_data import page_data_from_records
+    data = page_data_from_records([])
+    assert list(data)[:2] == ["schema", "schema_version"] and data["schema"] == "interaction-eval.page-data.v1"
+
+
+@pytest.mark.parametrize("family", ["gap_curves", "physics_ib"])
+@pytest.mark.parametrize("extra,ok", [("legacy", True), ("current", True), ("newer", False), ("other", False)])
+def test_gap_curves_and_physics_blocks_are_checked_when_read(tmp_path, family, extra, ok):
+    stamp = {"legacy": {}, "current": SC.stamp(family), "newer": {"schema": SC.FAMILIES[family][0] + ".v9", "schema_version": 9}, "other": {"schema": "x.v1", "schema_version": 1}}[extra]
+    if family == "gap_curves":
+        from evalkit.rules import attach_curves
+        doc = {**stamp, "clip_id": "1", "metric": "m", "candidates": {}}
+        call = lambda: attach_curves([{"clip_id": "1", "columns": [], "groups": []}], [doc])           # noqa: E731
+    else:
+        f = tmp_path / "report.json"
+        f.write_text(json.dumps([{"clip_id": "1", "variant": "a", "result": {"physics_ib": {"pd": {**stamp}}}}]))
+        call = lambda: read_records([f])                                                                 # noqa: E731
+    if ok:
+        call()
+    else:
+        with pytest.raises(ValueError, match="schema"):
+            call()

@@ -82,9 +82,11 @@ def _runtime() -> dict:
 
 def schemas() -> dict:
     """The versioned formats: what the host may rely on."""
-    from .schemas import REPORT_SCHEMA_ID, REPORT_VERSION, RULES_VERSION
+    from .schemas import FAMILIES, RULES_VERSION, schema_id
     from .scenarios.scenario import SCENARIO_KEYS
-    return {"report": {"id": REPORT_SCHEMA_ID, "version": REPORT_VERSION, "where": "the `schema` and `schema_version` keys of every record of report.json"},
+    where = {"report": "the `schema` and `schema_version` keys of every record of report.json", "physics_ib": "each block of `result.physics_ib` in a report.json record",
+             "gap_curves": "gap_curves.json", "page_data": "the dict `page_data()` returns, embedded in the page"}
+    return {**{f: {"id": schema_id(f), "version": FAMILIES[f][1], "where": where[f]} for f in FAMILIES},
             "rules": {"rules_version": RULES_VERSION}, "thresholds": {"thresholds_version": 1}, "scenario_keys": list(SCENARIO_KEYS)}
 
 
@@ -142,14 +144,16 @@ def _export_site(p):
     keys = {"report_dirs", "out", "videos_dir", "videos_config", "npz_dir", "robot_config", "metrics", "index", "runs_root", "charts_dir", "composites_dir"}
     p = _only(p, keys, "site.export", ("report_dirs", "out"))
     kwargs = {k: v for k, v in p.items() if k not in ("report_dirs", "out")}
-    return {"out": str(export_site(p["report_dirs"], p["out"], echo=lambda _l: None, **kwargs))}
+    manifest = export_site(p["report_dirs"], p["out"], echo=lambda _l: None, **kwargs)
+    return {"out": str(p["out"]), "manifest": str(manifest)}
 
 
 def _build_overview(p):
     from .overview_site import build_overview
     p = _only(p, {"manifest", "out", "runs_root", "npz_dir", "clips_config", "charts_dir", "composites_dir"}, "overview.build", ("manifest", "out"))
     kwargs = {k: v for k, v in p.items() if k not in ("manifest", "out")}
-    return {"out": str(build_overview(p["manifest"], p["out"], echo=lambda _l: None, **kwargs))}
+    data = build_overview(p["manifest"], p["out"], echo=lambda _l: None, **kwargs)
+    return {"out": str(p["out"]), "file": str(data)}
 
 
 OPERATIONS = {"scenario.check": _check_scenario, "scenario.build": _build_scenario, "library.types": _library_types, "library.add_type": _add_type,

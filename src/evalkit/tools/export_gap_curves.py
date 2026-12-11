@@ -18,6 +18,7 @@ import numpy as np
 
 from .. import resources as RS
 from .. import summary as S
+from ..schemas import stamp
 from ..io import load_npz
 from ..keypoints import human_keypoints, robot_keypoints
 from ..robot_config import find_robot_config, load_robot_config
@@ -109,7 +110,7 @@ def _export_hug(report, runs, clip_id, scn, out, npz_dir, robot_config, load, ec
     if bad:
         raise ExportError(f"self-check failed for {', '.join(bad)} (relative limit {HUG_REL_TOL}): nothing was written")
     preset = next(x for x in json.loads(HUG_PRESET.read_text())["rules"] if x["metric"] == "hand_gap_wrist_min4_hug")
-    data = {"clip_id": clip_id, "unit": "cm", "fps": float(runs[0]["result"]["meta"]["fps"]), "pair": ["wrist", "wrist (closest of the four pairs)"],
+    data = {**stamp("gap_curves"), "clip_id": clip_id, "unit": "cm", "fps": float(runs[0]["result"]["meta"]["fps"]), "pair": ["wrist", "wrist (closest of the four pairs)"],
             "metric": "hand_gap_wrist_min4_hug", "pairs": PAIRS4, "human_pair_idx": [int(x) for x in human["pair"]],
             "human_raw": human["raw"].tolist(),
             "human_scaled": {"ratio": human["ratio"], "source": human["source"], "values": np.round(human["raw"] * human["ratio"], HUG_DECIMALS).tolist()},
@@ -175,7 +176,7 @@ def export(report, npz_dir="data/common", out=None, clips_config=None, robot_con
         raise ExportError(f"self-check failed for {', '.join(bad)} (limit {TOL_CM} cm): nothing was written")
     succ = runs[0]["result"]["scenario"]["success"]
     pair = scn.contact_pairs[0]
-    data = {"clip_id": clip_id, "unit": "cm", "fps": float(runs[0]["result"]["meta"]["fps"]), "pair": [pair.a, pair.b],
+    data = {**stamp("gap_curves"), "clip_id": clip_id, "unit": "cm", "fps": float(runs[0]["result"]["meta"]["fps"]), "pair": [pair.a, pair.b],
             "human_raw": human["raw"].tolist(),
             "human_scaled": {"ratio": human["ratio"], "source": human["source"], "values": np.round(human["raw"] * human["ratio"], DECIMALS).tolist()},
             "candidates": cand,

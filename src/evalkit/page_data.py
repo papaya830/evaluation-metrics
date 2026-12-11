@@ -10,6 +10,7 @@ import yaml
 
 from . import summary as S
 from . import thresholds as TH
+from .schemas import stamp
 
 SUCCESS_VARIANTS = ("distance_std", "distance_duration", "box_surface")    # same precedence as selection.headline("task_success")
 TRIGGER_KEYS = ("tau_m", "k_frames", "k_end_frames", "margin_m", "hysteresis", "hold_trim_frac", "contact_pairs", "success")
@@ -70,7 +71,7 @@ def page_data_from_records(records) -> dict:
     report_fields(records, tables)
     for t in tables:
         del t["profile"]
-    return {"tables": tables, "labels": web_labels(), "threshold_map": {k: list(v) for k, v in TH.METRIC_THRESHOLDS.items()},
+    return {**stamp("page_data"), "tables": tables, "labels": web_labels(), "threshold_map": {k: list(v) for k, v in TH.METRIC_THRESHOLDS.items()},
             "default_verdict_map": dict(TH.DEFAULT_VERDICT_FOR),
             "fall_defaults": {"A": {"pelvis_z_m": TH.default_value("fall.rule_a.pelvis_z_m"), "min_duration_s": TH.default_value("fall.rule_a.min_duration_s")},
                               "C": {"height_error_m": TH.default_value("fall.rule_c.height_error_m"), "rotation_error_rad": TH.default_value("fall.rule_c.rotation_error_rad")}}}

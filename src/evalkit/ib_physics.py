@@ -34,6 +34,7 @@ from .adapters import fk
 from .adapters.common import AdapterError
 from .adapters.ib import model_bundle_sha256, read_reference, sha256_file
 from .adapters.ib_outcome import check_identity, read_identity, read_outcome
+from .schemas import stamp
 from . import thresholds as TH
 from .keypoints import AWD_ROLES, hand_point, human_keypoints, robot_keypoints
 from .metrics import physics as P
@@ -434,6 +435,7 @@ def physics_block(ref_clip, run_dir, model_xml, cfg, scn, kin_result, settings: 
     ref_prov = json.loads(ref_clip.provenance)
     ctl = out["controller"] or {}
     return {
+        **stamp("physics_ib"),
         "source": {"run_id": out["run_id"], "outcome_dir": out["dir"], "database_sha256": out["database_sha256"], "setup_sha256": out["setup_sha256"],
                    "reference_sha256": ref_prov["reference"]["sha256"], "model_bundle_sha256": info["lineage"]["model_bundle_sha256"],
                    "model_xml_sha256": ref_prov["model"]["sha256"], "source_sha256": (ref_prov.get("import") or {}).get("joint_motion_sha256"),

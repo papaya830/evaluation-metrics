@@ -45,6 +45,7 @@ def test_hug_curve_is_the_closest_wrist_pair_and_reproduces_the_stored_mean(tmp_
     site = tmp_path / "site"
     out = X.export(p, clips_config=None, out=site / "g", load=_loader(clips), site=site, echo=lambda s: None)
     d = json.loads(out.read_text())
+    assert d["schema"] == "interaction-eval.gap-curves.v1" and d["schema_version"] == 1 and list(d)[:2] == ["schema", "schema_version"]       # the hug export carries its schema too
     assert d["metric"] == "hand_gap_wrist_min4_hug" and d["unit"] == "cm" and d["pairs"] == ["left-left", "left-right", "right-left", "right-right"]
     clip, names, _ = _hug_clip(11)
     ia, ib = names.index("left_wrist_yaw_link"), names.index("right_wrist_yaw_link")
