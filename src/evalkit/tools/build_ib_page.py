@@ -26,6 +26,7 @@ from pathlib import Path
 import yaml
 
 from ..adapters.ib import read_receipt
+from ..curves import physics_candidate
 from . import build_demo as BD
 from . import build_metrics_page as B
 from . import export_gap_curves as G
@@ -92,8 +93,7 @@ def with_physics_curves(curves: dict, blocks: dict) -> dict:
             worst = max(abs(a - b) for a, b in zip(ser["kinematic_reference"], kin["values"]))
             if worst > TOL_CM:
                 raise SystemExit(f"clip {cv['clip_id']} {method}: the physics block's kinematic series differs from the exported curve by {worst:.4f} cm; both must be the same series")
-            cv["candidates"][f"{method}_physics_{ctl}"] = {**kin, "values": [round(float(v), 4) for v in ser["physics"]], "pair_idx": None,
-                                                          "fall_s": phys["fall"]["first_fall_time_s"], "fall_frame": phys["fall"]["first_fall_frame"]}
+            cv["candidates"][f"{method}_physics_{ctl}"] = physics_candidate(kin, phys)
     return cv
 
 

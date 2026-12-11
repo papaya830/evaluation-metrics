@@ -58,7 +58,11 @@ def report_fields(records, tables) -> None:
 
 
 def page_data(report_paths) -> dict:
-    records = S.read_records(report_paths)
+    return page_data_from_records(S.read_records(report_paths))
+
+
+def page_data_from_records(records) -> dict:
+    """The page data of report.json records already read (a host that holds the records builds its pages from them)."""
     tables = S.build(records)
     prof = S.PRIMARY_PROFILE if any(r.get("keypoint_profile") == S.PRIMARY_PROFILE for r in records) else (records[0].get("keypoint_profile") if records else None)
     for t in tables:

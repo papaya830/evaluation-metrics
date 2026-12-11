@@ -16,6 +16,8 @@ import textwrap
 
 import yaml
 
+from .curves import physics_candidate
+
 RULES_VERSION = 1
 MUST_BE = ("at_most", "at_least")
 SOURCES = ("guess", "model_guess", "reported", "observed", "calibrated")
@@ -340,7 +342,7 @@ def attach_curves(tables, curves, records=()) -> None:
             if str(r.get("clip_id")) != str(t["clip_id"]) or r.get("keypoint_profile") != primary or not blocks or kin is None:
                 continue
             for ctl, b in blocks.items():
-                cv["candidates"].setdefault(f"{r['variant']}{PHYSICS}{ctl}", {**kin, "values": [round(float(x), 4) for x in b["interaction"]["series_cm"]["physics"]]})
+                cv["candidates"].setdefault(f"{r['variant']}{PHYSICS}{ctl}", physics_candidate(kin, b))
         t["curves"] = cv
 
 

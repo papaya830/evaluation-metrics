@@ -123,7 +123,8 @@ def _export_hug(report, runs, clip_id, scn, out, npz_dir, robot_config, load, ec
     return out / "gap_curves.json"
 
 
-def export(report, npz_dir="data/common", out=None, clips_config=None, robot_config=None, load=load_npz, site: Path = SITE, echo=print):
+def export(report, npz_dir="data/common", out=None, clips_config=None, robot_config=None, load=load_npz, site: Path = SITE, echo=print, scenario=None):
+    """`scenario`: the Scenario the report was made with (the plugin passes it); without it the clips config chooses one for the clip."""
     report = Path(report)
     records = S.read_records([report])
     prof = S.PRIMARY_PROFILE if any(r.get("keypoint_profile") == S.PRIMARY_PROFILE for r in records) else records[0].get("keypoint_profile")
@@ -133,7 +134,7 @@ def export(report, npz_dir="data/common", out=None, clips_config=None, robot_con
         raise ExportError(f"expected one clip in the report, found {sorted(clips)}")
     clip_id = clips.pop()
     out = check_out(Path(out) if out else site / f"gap_curves_{clip_id}", report, site)
-    scn, origin = scenario_for_clip(clip_id, clips_config)
+    scn, origin = (scenario, "given") if scenario is not None else scenario_for_clip(clip_id, clips_config)
     if scn.name == "hug":
         return _export_hug(report, runs, clip_id, scn, out, npz_dir, robot_config, load, echo)
     if scn.name != "handshake" or len(scn.contact_pairs) != 1:

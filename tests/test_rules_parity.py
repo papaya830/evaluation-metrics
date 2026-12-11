@@ -133,9 +133,9 @@ def test_physics_runs_are_in_passing_targets_with_limit_origin_first_frame_and_w
 def test_attach_curves_adds_the_physics_series_of_the_records_and_keeps_existing_candidates():
     t = table([[1, 2, 3], [1, 2, 3], [[0, 3]]], with_curves=False)
     doc = {"clip_id": "1", "metric": GAP, "candidates": {"a": {"values": [1, 2, 3], "windows": [[0, 3]]}, "b": {"values": [1, 2, 3], "windows": [[0, 3]]}}}
-    recs = [{"clip_id": "1", "variant": "a", "keypoint_profile": "anatomical", "result": {"physics_ib": {"pd": {"interaction": {"series_cm": {"physics": [1.00004, 50.0, 3.0]}}}}}}]
+    recs = [{"clip_id": "1", "variant": "a", "keypoint_profile": "anatomical", "result": {"physics_ib": {"pd": {"interaction": {"series_cm": {"physics": [1.00004, 50.0, 3.0]}}, "fall": {"first_fall_time_s": None, "first_fall_frame": None}}}}}]
     R.attach_curves([t], [doc], recs)
-    assert t["curves"]["candidates"]["a_physics_pd"] == {"values": [1.0, 50.0, 3.0], "windows": [[0, 3]]} and set(t["curves"]["candidates"]) == {"a", "b", "a_physics_pd"}
+    assert t["curves"]["candidates"]["a_physics_pd"]["values"] == [1.0, 50.0, 3.0] and t["curves"]["candidates"]["a_physics_pd"]["windows"] == [[0, 3]] and set(t["curves"]["candidates"]) == {"a", "b", "a_physics_pd"}
     t2 = table([[1, 2, 3], [1, 2, 3], [[0, 3]]], with_curves=False)
     R.attach_curves([t2], [], recs)
     assert "curves" not in t2                                      # no curves document: the table keeps whole-clip numbers
@@ -145,7 +145,7 @@ def test_summary_with_curves_checks_every_frame_judges_the_simulated_run_and_wri
     from evalkit.cli import main
     from test_summary import _run
     recs = [_run("gmr", 0.294, 10.2, 14.3, success=False), _run("omni", 0.154, 0.0, 0.0665, awd=0.0991)]
-    recs[0]["result"]["physics_ib"] = {"pd": {"interaction": {"series_cm": {"physics": [10.0, 20.0, 41.0, 90.0]}}}}
+    recs[0]["result"]["physics_ib"] = {"pd": {"interaction": {"series_cm": {"physics": [10.0, 20.0, 41.0, 90.0]}}, "fall": {"first_fall_time_s": None, "first_fall_frame": None}}}
     report = tmp_path / "report.json"
     report.write_text(json.dumps(recs))
     clip = str(recs[0]["clip_id"])
