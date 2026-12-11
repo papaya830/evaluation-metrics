@@ -155,7 +155,43 @@ def _read_suggested_limits(d: dict) -> dict:
     return out
 
 
+# The keys of a scenario file, in the order the Rules page writes them (web/metrics_prototype/js/41_scenario.js SCENARIO_KEYS; tests/test_scenario_keys.py keeps the two equal).
+# `hard_limits` is what the page records of the reader's limits (the verdicts read them from the rules file); `provenance` says which tool wrote the file.
+SCENARIO_KEYS = ("name", "tuned", "expect_contact", "contact_pairs", "trigger", "phases", "success", "torso_box", "sanity", "metric_scope", "hard_limits", "suggested_limits", "basis", "provenance")
+
+
+def check_scenario_keys(d: dict) -> None:
+    """Raise ValueError for a key a scenario file does not have (a misspelt key used to be ignored silently)."""
+    unknown = sorted(set(d) - set(SCENARIO_KEYS))
+    if unknown:
+        raise ValueError(f"unknown scenario keys {unknown}; a scenario has {list(SCENARIO_KEYS)}")
+
+
+def _check_hard_limits(d: dict) -> None:
+    """`hard_limits`: [{metric, must_be, value, unit, source, [origin, scenario_file, scenario_sha256]}], what the Rules page writes for the limits the reader set."""
+    raw = d.get("hard_limits")
+    if raw is None:
+        return
+    from ..rules import HARD_LIMIT_KEYS, MUST_BE, SOURCES, _check_limit_origin
+    if not isinstance(raw, list):
+        raise ValueError("hard_limits must be a list of {metric, must_be, value, unit, source}")
+    for i, h in enumerate(raw):
+        where = f"hard_limits[{i}]"
+        if not isinstance(h, dict) or set(h) - {"metric", "must_be", *HARD_LIMIT_KEYS}:
+            raise ValueError(f"{where}: needs metric, must_be, value, unit, source (and optionally origin, scenario_file, scenario_sha256)")
+        errs = []
+        if not isinstance(h.get("metric"), str) or h.get("must_be") not in MUST_BE:
+            errs.append(f"{where}: metric must be text and must_be one of {MUST_BE}")
+        if isinstance(h.get("value"), bool) or not isinstance(h.get("value"), (int, float)) or not isinstance(h.get("unit"), str) or h.get("source") not in SOURCES:
+            errs.append(f"{where}: value must be a number, unit text and source one of {SOURCES}")
+        _check_limit_origin(h, where, errs)
+        if errs:
+            raise ValueError("; ".join(errs))
+
+
 def scenario_from_dict(d: dict) -> Scenario:
+    check_scenario_keys(d)
+    _check_hard_limits(d)
     for k in ("name", "contact_pairs", "trigger", "phases", "success", "metric_scope"):
         if k not in d:
             raise ValueError(f"scenario missing key {k!r}")
