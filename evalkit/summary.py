@@ -295,22 +295,26 @@ def render(table, st: Style, verbose: bool = False) -> str:
     return "\n".join(l.rstrip() for l in L)
 
 
-def summary_text(records, st: Style, groups=None, verbose: bool = False, rules=None) -> str:
-    """`rules` is a validated rules document (evalkit.rules); its table is appended after the clip tables."""
+def summary_text(records, st: Style, groups=None, verbose: bool = False, rules=None, curves=None) -> str:
+    """`rules` is a validated rules document (evalkit.rules); its table is appended after the clip tables. `curves`: gap_curves.json documents, so a hard limit is checked on every window frame (`rules.attach_curves`)."""
     tables = build(records, groups=groups)
     out = "\n\n".join(render(t, st, verbose) for t in tables)
     if rules is not None:
         from . import rules as R
+        if curves:
+            R.attach_curves(tables, curves, records)
         skipped = [{"clip_id": t["clip_id"], "scenario": (t["header"] or {}).get("scenario")} for t in tables if (t["header"] or {}).get("scenario") != rules["interaction_type"]]
         out += "\n\n" + R.render(rules, R.evaluate_all(rules, tables), skipped)
     return out
 
 
-def summary_json(records, groups=None, rules=None) -> str:
+def summary_json(records, groups=None, rules=None, curves=None) -> str:
     tables = build(records, groups=groups)
     if rules is None:
         return json.dumps(tables, indent=2, allow_nan=False)
     from . import rules as R
+    if curves:
+        R.attach_curves(tables, curves, records)
     return json.dumps({"tables": tables, "rules": rules, "results": R.evaluate_all(rules, tables)}, indent=2, allow_nan=False)
 
 

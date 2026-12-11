@@ -102,6 +102,11 @@
     for (const w of ser.windows) for (let i = w[0]; i < Math.min(w[1], ser.values.length); i++) if (mustBe === "at_most" ? ser.values[i] > limit : ser.values[i] < limit) out.push(i);
     return out;
   }
+  function worstFrame(ser, mustBe) {   // the window frame with the largest value (at_most) or the smallest (at_least); null when the windows hold no frame
+    let wf = null;
+    for (const w of ser.windows) for (let i = w[0]; i < Math.min(w[1], ser.values.length); i++) if (wf === null || (mustBe === "at_most" ? ser.values[i] > ser.values[wf] : ser.values[i] < ser.values[wf])) wf = i;
+    return wf;
+  }
   /* Three verdicts per target: "met", "not met", and "fails" (past the optional hard limit). A per-frame metric fails when ANY window frame is past the limit; a whole-clip
      metric fails when its number is. counts gets a `fails` key only when some target has a hard limit, so the older shape is unchanged.
      -> {clip_id, columns, rows:[{rule, cells:[{status, value, reason, worst_frame?, worst_value?, limit?}]}], counts:[{met, evaluated, not_evaluated, fails?}]} */
@@ -124,8 +129,7 @@
             c = { status: (rule.must_be === "at_most" ? v <= lim : v >= lim) ? "met" : "not met", value: v, reason: "" };
             const ser = frameSeries(t, rule, col);
             if (ser) {   // the worst frame of the window (largest for at_most, smallest for at_least)
-              let wf = null;
-              for (const w of ser.windows) for (let i = w[0]; i < Math.min(w[1], ser.values.length); i++) if (wf === null || (rule.must_be === "at_most" ? ser.values[i] > ser.values[wf] : ser.values[i] < ser.values[wf])) wf = i;
+              const wf = worstFrame(ser, rule.must_be);
               if (wf !== null) { c.worst_frame = wf; c.worst_value = ser.values[wf]; }
             }
             if (rule.hard_limit) {
@@ -145,12 +149,35 @@
     });
     return { clip_id: t.clip_id, columns: t.columns, rows: out, counts };
   }
+  /* Physics runs: the hand-gap curve holds a candidate "<column>_physics_<controller>" per simulated run. Only the limit result is judged for them (the page and the report hold no
+     physics value to compare with a target): "fails" when a window frame is past the reader's limit, "within limit", or "no limit set". Same frame rule as the kinematic runs.
+     -> [{column, controller, candidate, cells:[{rule, status, worst_frame?, worst_value?, first_frame?, first_value?, frames_past_limit?}]}] */
+  const PHYSICS = "_physics_";
+  function evaluatePhysics(doc, t) {
+    const cv = t.curves, out = [];
+    if (!cv || !cv.candidates) return out;
+    for (const key of Object.keys(cv.candidates)) {
+      const at = key.indexOf(PHYSICS), ser = cv.candidates[key];
+      if (at < 0 || !t.columns.includes(key.slice(0, at)) || !Array.isArray(ser.values) || !Array.isArray(ser.windows)) continue;
+      const cells = doc.rules.filter((rule) => rule.metric === cv.metric && !rule.share_of_window).map((rule) => {
+        const c = { rule, status: rule.hard_limit ? "within limit" : "no limit set" }, wf = worstFrame(ser, rule.must_be);
+        if (wf !== null) { c.worst_frame = wf; c.worst_value = ser.values[wf]; }
+        if (rule.hard_limit) {
+          const past = framesPastLimit(ser, rule.hard_limit.value, rule.must_be);
+          if (past.length) { c.status = "fails"; c.first_frame = past[0]; c.first_value = ser.values[past[0]]; c.frames_past_limit = past.length; }
+        }
+        return c;
+      });
+      out.push({ column: key.slice(0, at), controller: key.slice(at + PHYSICS.length), candidate: key, cells });
+    }
+    return out;
+  }
   const limitOriginOf = (hl) => hl.origin || "reader";   // "reader" (typed by the reader) or "default_adopted" (the reader pressed "Use the suggested limit")
   const STATE = { met: "meets target", "not met": "does not meet target", fails: "fails", "not evaluated": "not evaluated" };
   /* One entry per column: every target with its state, value, target, hard limit and (per-frame metrics) worst frame, and a count of each state. This is what the export adds
      to a report.json record as the new key `passing_targets`; nothing existing is touched. */
   function verdicts(doc, t) {
-    const res = evaluate(doc, t);
+    const res = evaluate(doc, t), phys = evaluatePhysics(doc, t);
     return t.columns.map((column, i) => {
       const targets = res.rows.map((r) => { const c = r.cells[i], v = r.rule.value;
         return { id: r.rule.id, metric: r.rule.metric, must_be: r.rule.must_be, target: v.value, unit: v.unit, hard_limit: r.rule.hard_limit ? r.rule.hard_limit.value : null, state: STATE[c.status],
@@ -159,7 +186,12 @@
                  first_frame_past_limit: c.first_frame === undefined ? null : c.first_frame, frames_past_limit: c.frames_past_limit === undefined ? null : c.frames_past_limit,
                  value: c.value === undefined ? null : c.value, worst_frame: c.worst_frame === undefined ? null : c.worst_frame, worst_value: c.worst_value === undefined ? null : c.worst_value }; });
       const n = (s) => targets.filter((x) => x.state === s).length;
-      return { column, targets, counts: { meets_target: n("meets target"), does_not_meet_target: n("does not meet target"), fails: n("fails"), not_evaluated: n("not evaluated") } };
+      const physics = phys.filter((q) => q.column === column).map((q) => ({ controller: q.controller, candidate: q.candidate, targets: q.cells.map((c) => { const r = c.rule, hl = r.hard_limit;
+        return { id: r.id, metric: r.metric, must_be: r.must_be, target: r.value.value, unit: r.value.unit, hard_limit: hl ? hl.value : null, hard_limit_origin: hl ? limitOriginOf(hl) : "none", hard_limit_basis: hl ? hl.source : null,
+                 hard_limit_scenario: hl && hl.scenario_sha256 ? hl.scenario_file + " sha256 " + hl.scenario_sha256 : null, state: c.status,
+                 first_frame_past_limit: c.first_frame === undefined ? null : c.first_frame, frames_past_limit: c.frames_past_limit === undefined ? null : c.frames_past_limit,
+                 worst_frame: c.worst_frame === undefined ? null : c.worst_frame, worst_value: c.worst_value === undefined ? null : c.worst_value }; }) }));
+      return { column, targets, counts: { meets_target: n("meets target"), does_not_meet_target: n("does not meet target"), fails: n("fails"), not_evaluated: n("not evaluated") }, ...(physics.length ? { physics } : {}) };
     });
   }
   const evaluateAll = (doc, tables) => tables.filter((t) => t.header.scenario === doc.interaction_type).map((t) => evaluate(doc, t));
@@ -225,6 +257,6 @@
     return errs.length ? { ok: false, errors: errs } : { ok: true, doc, errors: [] };
   }
 
-  const api = { validate, evaluate, verdicts, evaluateAll, framesPastLimit, countText, dump, parse, metricRows, MUST_BE, SOURCES, SHARE_METRICS, SHARE_UNIT, WORDS };
+  const api = { validate, evaluate, verdicts, evaluateAll, framesPastLimit, evaluatePhysics, countText, dump, parse, metricRows, MUST_BE, SOURCES, SHARE_METRICS, SHARE_UNIT, WORDS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.RulesCore = api;
 })(typeof self !== "undefined" ? self : this);

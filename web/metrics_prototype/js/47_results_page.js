@@ -36,6 +36,9 @@ function physicsRows(x) {
     (() => { const lf = limitFacts(x.tl);   // the reader's hard limit on this run's hand gap: only a limit the reader set; otherwise "no limit set"
       return r("Hand gap: your hard limit", "cm", lf ? lf.limit : null, !lf ? "no limit set" : limitBasisText(lf.hl) + "; " + (lf.first === null ? "within the limit (worst " + fmt(lf.worstValue) + " cm at frame " + lf.worst + ")"
         : "FAILS: first past it at frame " + lf.first + " (" + secText(lf.first, lf.fps) + "); worst " + fmt(lf.worstValue) + " cm at frame " + lf.worst + " (" + secText(lf.worst, lf.fps) + ")")); })(),
+    ...(() => { const lf = limitFacts(x.tl);   // the structured values of the same result (none when no limit is set)
+      return lf ? [r("Hand gap: first frame past your hard limit", "frame", lf.first, lf.first === null ? "no window frame is past the limit" : secText(lf.first, lf.fps)),
+        r("Hand gap: worst value in the window", "cm", lf.worstValue, lf.worst === null ? "" : "frame " + lf.worst + " (" + secText(lf.worst, lf.fps) + ")")] : []; })(),
     r("Hand gap, window mean, physics output", "cm", g.physics_window_mean, [g.mark, g.not_observed_mark, gp].filter(Boolean).join("; ")),
     r("Hand gap, window mean before the first fall, physics output", "cm", g.physics_window_mean_before_fall, gp),
     r("Hand gap, window mean after the first fall, physics output", "cm", g.physics_window_mean_after_fall, [g.physics_window_mean_after_fall === null ? "" : "measured after a fall", gp].filter(Boolean).join("; ")),

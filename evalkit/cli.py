@@ -338,9 +338,15 @@ def _cmd_check_scenarios(a) -> int:
 def _cmd_summary(a) -> int:
     from .summary import make_style, read_records, summary_json, summary_text
     from . import rules as R
-    rules = None
+    rules, curves = None, []
     try:
         records = read_records(a.reports)
+        if a.curves or a.targets_report:
+            if not a.rules:
+                raise SystemExit("summary: --curves and --targets-report need --rules")
+        for path in a.curves or []:
+            with open(path, "r", encoding="utf-8") as fh:
+                curves.append(json.load(fh))
         if a.rules:
             from .summary import build
             with open(a.rules, "r", encoding="utf-8") as fh:
@@ -349,7 +355,14 @@ def _cmd_summary(a) -> int:
         raise SystemExit("summary: rules file " + a.rules + ":\n  " + "\n  ".join(e.errors))
     except (OSError, ValueError) as e:
         raise SystemExit(f"summary: {e}")
-    print(summary_json(records, rules=rules) if a.json else summary_text(records, make_style(sys.stdout, a.no_color), verbose=a.verbose, rules=rules))
+    if a.targets_report:   # the report.json records, each with the new key passing_targets (the page's export, made here)
+        from .summary import build
+        tables = build(records)
+        R.attach_curves(tables, curves, records)
+        out = R.with_passing_targets(rules, records, tables)
+        with open(a.targets_report, "x", encoding="utf-8") as fh:
+            json.dump(out, fh, indent=1, allow_nan=False)
+    print(summary_json(records, rules=rules, curves=curves) if a.json else summary_text(records, make_style(sys.stdout, a.no_color), verbose=a.verbose, rules=rules, curves=curves))
     return 0
 
 
@@ -562,6 +575,8 @@ def main(argv=None) -> int:
     su.add_argument("--verbose", action="store_true", help="print every warning in full instead of one line per kind")
     su.add_argument("--json", action="store_true", help="print the grouped table as JSON instead")
     su.add_argument("--rules", metavar="FILE", help="rules file v1 (yours; read only): per candidate met / not met / not evaluated, no overall verdict")
+    su.add_argument("--curves", metavar="FILE", nargs="+", help="gap_curves.json file(s) of the clips (tools/export_gap_curves.py): with --rules, a hard limit is checked on every window frame, and the simulated runs of the reports are judged against it too")
+    su.add_argument("--targets-report", metavar="NEW_FILE", help="with --rules: also write the report.json records with the new key passing_targets (a new file; the reports are never changed)")
     su.set_defaults(fn=_cmd_summary)
     ns = sub.add_parser("new-scenario", help="validate scenario-builder choices (JSON) and write the scenario YAML")
     ns.add_argument("--from", dest="choices", required=True, help="choices JSON, same fields as the builder page"), ns.add_argument("--out", required=True)

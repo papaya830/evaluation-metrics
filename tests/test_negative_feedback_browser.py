@@ -166,7 +166,13 @@ def test_a_typed_limit_gives_banner_ticks_red_line_and_exports_that_all_name_the
     phys = rows(next(v for k, v in out["files"].items() if k.endswith("physics_results.csv")))
     note = next(r["note"] for r in phys if r["metric"] == "Hand gap: your hard limit")
     assert f"first past it at frame {f1['first']}" in note and f"at frame {f1['worst']}" in note and "typed by you" in note
+    first_row = next(r for r in phys if r["metric"] == "Hand gap: first frame past your hard limit")
+    worst_row = next(r for r in phys if r["metric"] == "Hand gap: worst value in the window")
+    assert float(first_row["value"]) == f1["first"] and float(worst_row["value"]) == pytest.approx(f1["value"]) and f"frame {f1['worst']}" in worst_row["note"]
     report = json.loads(next(v for k, v in out["files"].items() if k.endswith("report.json")))
+    pt = [x for rec in report for x in (rec.get("passing_targets") or {}).get("physics", [])]                 # the simulated runs are in passing_targets too
+    px = next(t for q in pt for t in q["targets"] if t["metric"] == GAP)
+    assert (px["state"], px["hard_limit"], px["hard_limit_origin"], px["first_frame_past_limit"], px["worst_frame"]) == ("fails", 25, "reader", f1["first"], f1["worst"]) and px["worst_value"] == pytest.approx(f1["value"])
     t = next(t for rec in report for t in (rec.get("passing_targets") or {}).get("targets", []) if t["metric"] == GAP)
     assert (t["state"], t["hard_limit"], t["hard_limit_origin"], t["first_frame_past_limit"], t["worst_frame"]) == ("fails", 25, "reader", f0["first"], f0["worst"])
     rules_yaml = next(v for k, v in out["files"].items() if k.endswith("rules.yaml"))
