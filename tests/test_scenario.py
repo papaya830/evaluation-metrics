@@ -14,7 +14,7 @@ from evalkit.scenarios.scenario import (analyze_human, contact_link_pairs, evalu
                                         scenario_from_dict)
 from evalkit.synthetic import ROBOT_LINKS, make_clip
 
-CFG = load_robot_config(Path(__file__).resolve().parents[1] / "configs" / "robots" / "synthetic.yaml")
+CFG = load_robot_config(Path(__file__).resolve().parents[1] / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml")
 
 
 def kps(clip):
@@ -39,7 +39,7 @@ def test_all_builtin_scenarios_load_with_consistent_scope():
 
 
 def test_scenario_validation_errors():
-    base = yaml.safe_load((Path(__file__).resolve().parents[1] / "evalkit/scenarios/handshake.yaml").read_text())
+    base = yaml.safe_load((Path(__file__).resolve().parents[1] / "src/evalkit/scenarios/handshake.yaml").read_text())
     for edit, match in [
         (lambda d: d["success"].update(type="wave"), "success.type"),
         (lambda d: d["metric_scope"]["in_window"].append("magic"), "unknown metrics"),

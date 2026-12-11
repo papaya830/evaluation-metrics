@@ -19,10 +19,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools"))
-import ib_godot as GW  # noqa: E402
+from evalkit.tools import ib_godot as GW  # noqa: E402
 
-PATCH = ROOT / "third_party" / "ib_viewer" / "viewer.patch"
+PATCH = ROOT / "src" / "evalkit" / "third_party" / "ib_viewer" / "viewer.patch"
 _MISSING = [m for m in ("trimesh", "scipy") if importlib.util.find_spec(m) is None]
 needs_web_extra = pytest.mark.skipif(bool(_MISSING), reason=f"the ib-web extra is not installed (missing: {', '.join(_MISSING)}); pip install -e \".[ib-web]\"")
 SPACES = "dir with spaces #1 %20"            # spaces, a hash and a percent sign in every path below
@@ -210,7 +209,7 @@ def runs_folder(base: Path, **fixture):
 
 
 def test_manifest_paths_are_relative_to_the_manifest_and_the_lineage_verifies(tmp_path, monkeypatch):
-    import ib_manifest
+    from evalkit.tools import ib_manifest
     mp = runs_folder(tmp_path / SPACES)
     monkeypatch.chdir(tmp_path)                                                                                 # not the manifest's folder
     man = ib_manifest.load(mp)
@@ -237,7 +236,7 @@ def launcher_args(base: Path, **over):
 
 @needs_web_extra
 def test_check_mode_passes_on_good_inputs_and_writes_nothing(tmp_path, monkeypatch, capsys):
-    import ib_demo
+    from evalkit.tools import ib_demo
     base = tmp_path / SPACES
     runs_folder(base / "runs")
     viewer_from_patch(base / "Interaction Bench")
@@ -253,7 +252,7 @@ def test_check_mode_passes_on_good_inputs_and_writes_nothing(tmp_path, monkeypat
 
 
 def test_check_mode_lists_every_failure(tmp_path, monkeypatch, capsys):
-    import ib_demo
+    from evalkit.tools import ib_demo
     base = tmp_path / SPACES
     runs_folder(base / "runs")
     (base / "Interaction Bench").mkdir()
@@ -271,7 +270,7 @@ def test_check_mode_lists_every_failure(tmp_path, monkeypatch, capsys):
 def test_godot_is_resolved_once_from_the_callers_folder_for_every_step(tmp_path, monkeypatch, capsys):
     """The launcher started OUTSIDE the checkout with relative paths (spaces in all of them): --godot as a file, as a Godot.app bundle and as a
     command found through a relative PATH entry. The steps run in the repository, so each must get the absolute program the check ran."""
-    import ib_demo
+    from evalkit.tools import ib_demo
     base = tmp_path / SPACES
     runs_folder(base / "runs")
     viewer_from_patch(base / "Interaction Bench")
@@ -306,8 +305,8 @@ def test_godot_is_resolved_once_from_the_callers_folder_for_every_step(tmp_path,
 
 def test_an_unsupported_outcome_schema_is_refused_before_anything_is_written(tmp_path, monkeypatch, capsys):
     import sqlite3
-    import ib_demo
-    import ib_manifest
+    from evalkit.tools import ib_demo
+    from evalkit.tools import ib_manifest
     base = tmp_path / SPACES
     mp = runs_folder(base / "runs")
     db = base / "runs" / "outcomes" / "gmr pd" / "run.sqlite3"
@@ -329,7 +328,7 @@ def test_an_unsupported_outcome_schema_is_refused_before_anything_is_written(tmp
 
 def test_viewer_replays_refuse_an_outcome_that_ended_early_and_keep_its_status(tmp_path):
     import numpy as np
-    import build_ib_viewer3d as V
+    from evalkit.tools import build_ib_viewer3d as V
     from test_ib_adapter import write_fixture
     from test_ib_physics import write_outcome
     d = write_fixture(tmp_path)
@@ -343,7 +342,7 @@ def test_viewer_replays_refuse_an_outcome_that_ended_early_and_keep_its_status(t
 
 # ------------------------------------------------------------------------------------------------------------ serve
 def test_serve_refuses_a_folder_that_is_not_a_built_page(tmp_path):
-    import ib_demo
+    from evalkit.tools import ib_demo
     with pytest.raises(SystemExit, match="no index.html"):
         ib_demo.serve_site(tmp_path, 0)
     import evalkit.serve
@@ -370,8 +369,8 @@ def test_a_built_page_is_served_on_loopback_without_godot_mujoco_or_interactionb
     code = ("import runpy, sys\n"
             "for m in ('mujoco', 'trimesh', 'scipy'): sys.modules[m] = None\n"                                 # importing any of them now fails
             f"sys.argv = ['ib_demo.py', 'serve', '--site', {str(site)!r}, '--port', '0']\n"
-            f"runpy.run_path({str(ROOT / 'tools' / 'ib_demo.py')!r}, run_name='__main__')\n")
-    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONPATH": str(ROOT)}
+            "runpy.run_module('evalkit.tools.ib_demo', run_name='__main__')\n")
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONPATH": str(ROOT / "src")}
     p = subprocess.Popen([sys.executable, "-u", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", env=env, cwd=str(tmp_path))
     try:
         port, seen, t0 = None, [], time.time()
@@ -448,7 +447,7 @@ elif "--export-release" in args:
 @needs_web_extra
 def test_the_viewer_build_glue_with_a_stand_in_godot(tmp_path):
     import ast
-    import build_ib_viewer3d as V
+    from evalkit.tools import build_ib_viewer3d as V
     from test_adapters import MINI_XML
     base = tmp_path / SPACES
     mesh_xml = MINI_XML.replace('<mujoco model="mini">', '<mujoco model="mini"><asset><mesh name="m" vertex="0 0 0 0.1 0 0 0 0.1 0 0 0 0.1"/></asset>', 1) \

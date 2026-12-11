@@ -28,7 +28,7 @@ from evalkit.summary import builtin_row_title
 from evalkit.synthetic import make_clip
 
 ROOT = Path(__file__).resolve().parents[1]
-CFG = load_robot_config(ROOT / "configs" / "robots" / "synthetic.yaml")
+CFG = load_robot_config(ROOT / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml")
 SHIPPED = ("handshake", "hug", "dance", "reach")
 
 
@@ -235,7 +235,7 @@ def test_the_rules_page_is_named_as_the_origin_and_its_values_are_stated_guesses
 def test_cli_flags_are_recorded_as_user_values_even_when_they_repeat_the_default(tmp_path, argv, expected):
     from evalkit.io import save_npz
     npz = save_npz(make_clip(clip_id="377", method="m"), tmp_path / "c.npz")
-    assert main(["run", "--clip", str(npz), "--scenario", "handshake", "--out", str(tmp_path / "o"), "--robot-config", str(ROOT / "configs/robots/synthetic.yaml"), *argv]) == 0
+    assert main(["run", "--clip", str(npz), "--scenario", "handshake", "--out", str(tmp_path / "o"), "--robot-config", str(ROOT / "src/evalkit/configs/robots/synthetic.yaml"), *argv]) == 0
     th = json.loads(next((tmp_path / "o").glob("*.json")).read_text())["meta"]["thresholds"]
     for k in ("skating.theta_m_s", "floor.height_m", "contact.tolerance_cm"):
         if k in expected:

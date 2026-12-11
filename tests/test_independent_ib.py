@@ -178,7 +178,7 @@ def _controller(outcome):
 
 @pytest.fixture(scope="module")
 def emit_links():
-    return yaml.safe_load((ROOT / "configs" / "robots" / "g1_mjlab.yaml").read_text())["emit_links"]
+    return yaml.safe_load((ROOT / "src" / "evalkit" / "configs" / "robots" / "g1_mjlab.yaml").read_text())["emit_links"]
 
 
 @pytest.mark.parametrize("run", REAL or [pytest.param(None, id="no-local-runs")])

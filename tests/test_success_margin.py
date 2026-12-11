@@ -19,7 +19,7 @@ from evalkit.synthetic import HUMAN_R_WRIST, ROBOT_LINKS, make_clip
 from test_adapters import CFG as MINI_CFG
 from test_ib_physics import kin_result, setup  # noqa: F401  (fixture)
 
-CFG = load_robot_config(Path(__file__).resolve().parents[1] / "configs" / "robots" / "synthetic.yaml")
+CFG = load_robot_config(Path(__file__).resolve().parents[1] / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml")
 MASK = np.zeros(60, bool); MASK[10:50] = True
 
 

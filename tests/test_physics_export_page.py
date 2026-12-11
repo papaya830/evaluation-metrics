@@ -18,9 +18,8 @@ from test_library import user_dir  # noqa: F401  (autouse fixture: an empty conf
 from test_metrics_page import needs_node, page_js
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools"))
-import build_demo as BD  # noqa: E402
-import build_metrics_page as B  # noqa: E402
+from evalkit.tools import build_demo as BD  # noqa: E402
+from evalkit.tools import build_metrics_page as B  # noqa: E402
 
 
 @pytest.fixture(scope="module")

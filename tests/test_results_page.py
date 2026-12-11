@@ -11,7 +11,7 @@ from test_library import user_dir  # noqa: F401  (autouse fixture: an empty conf
 from test_metrics_page import needs_node
 from test_viewer_page import TO_LINES
 
-WEB = Path(__file__).resolve().parents[1] / "web" / "metrics_prototype"
+WEB = Path(__file__).resolve().parents[1] / "src" / "evalkit" / "web" / "metrics_prototype"
 CORE = r"""
 const C = require(process.argv[1]), job = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const z = C.zipStore([{ name: 'a.csv', data: 'x,y\n1,2\n' }, { name: 'sub/é.png', data: Uint8Array.from([137, 80, 78, 71, 0, 255, 1]) }]);

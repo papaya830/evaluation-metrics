@@ -11,7 +11,7 @@ from evalkit.scenarios.scenario import scenario_from_dict
 from test_metrics_page import needs_node
 
 ROOT = Path(__file__).resolve().parents[1]
-CORE = ROOT / "evalkit" / "web" / "rules_core.js"
+CORE = ROOT / "src" / "evalkit" / "web" / "rules_core.js"
 TABLE = {"clip_id": "1", "columns": ["a"], "header": {"scenario": "handshake"},
          "groups": [{"group": "g", "rows": [{"key": "hand_gap", "unit": "cm", "cells": [{"status": "ok", "value": 29.4}]},
                                             {"key": "kept", "unit": "fraction", "cells": [{"status": "ok", "value": 0.9}]}]}]}
@@ -68,13 +68,13 @@ def test_hard_limit_is_written_to_the_rules_file_and_read_back():
 
 
 def test_a_scenario_file_with_hard_limits_still_loads_in_evalkit():
-    d = yaml.safe_load((ROOT / "evalkit" / "scenarios" / "handshake.yaml").read_text())
+    d = yaml.safe_load((ROOT / "src" / "evalkit" / "scenarios" / "handshake.yaml").read_text())
     d["hard_limits"] = [{"metric": "hand_gap_wrist_rr_handshake", "must_be": "at_most", "value": 40, "unit": "cm", "source": "guess"}]
     assert scenario_from_dict(d).name == "handshake"                       # a new optional key; the loader ignores what it does not know
 
 
 def test_demo_hard_limit_choices_are_possible_values_for_their_line():
-    cfg = yaml.safe_load((ROOT / "configs" / "demo.yaml").read_text())
+    cfg = yaml.safe_load((ROOT / "src" / "evalkit" / "configs" / "demo.yaml").read_text())
     n = 0
     for typ, lines in cfg["lines"].items():
         for ln in lines:

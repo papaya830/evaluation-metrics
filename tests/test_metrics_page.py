@@ -10,9 +10,7 @@ import pytest
 
 from test_summary import _run
 
-SPEC = importlib.util.spec_from_file_location("build_metrics_page", Path(__file__).resolve().parents[1] / "tools" / "build_metrics_page.py")
-B = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(B)
+from evalkit.tools import build_metrics_page as B
 
 
 @pytest.fixture
@@ -73,7 +71,7 @@ def test_refuses_to_overwrite_and_to_write_next_to_the_report(report, tmp_path):
 def test_default_out_is_inside_the_gitignored_site_folder(report):
     out = B.default_out([report])
     assert out.parent.name == "site" and out.name == "metrics_prototype_377"
-    ignored = (Path(B.ROOT) / ".gitignore").read_text().split()
+    ignored = (Path(__file__).resolve().parents[1] / ".gitignore").read_text().split()
     assert "site/" in ignored
 
 
@@ -242,9 +240,7 @@ import types
 
 import numpy as np
 
-EXP_SPEC = importlib.util.spec_from_file_location("export_gap_curves", Path(__file__).resolve().parents[1] / "tools" / "export_gap_curves.py")
-X = importlib.util.module_from_spec(EXP_SPEC)
-EXP_SPEC.loader.exec_module(X)
+from evalkit.tools import export_gap_curves as X
 
 T_SYN, WIN = 60, [20, 50]
 

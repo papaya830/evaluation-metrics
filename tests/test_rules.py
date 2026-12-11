@@ -15,7 +15,7 @@ from test_metrics_page import _run_page
 from test_summary import _run
 
 ROOT = Path(__file__).resolve().parents[1]
-CORE = ROOT / "evalkit" / "web" / "rules_core.js"
+CORE = ROOT / "src" / "evalkit" / "web" / "rules_core.js"
 
 
 def V(value, unit="cm", source="guess"):
@@ -135,11 +135,11 @@ def test_summary_rules_bad_file_exits_naming_the_key_path(report, tmp_path):
 
 
 def test_presets_are_valid_all_guess_and_cover_the_handshake_failure_cases(tables):
-    hs = json.loads((ROOT / "web" / "presets" / "handshake.json").read_text())
+    hs = json.loads((ROOT / "src" / "evalkit" / "web" / "presets" / "handshake.json").read_text())
     R.validate(hs, tables)
     assert {r["metric"] for r in hs["rules"]} == {GAP, OVER, SOLE}
     for name in ("handshake", "hug"):
-        d = json.loads((ROOT / "web" / "presets" / f"{name}.json").read_text())
+        d = json.loads((ROOT / "src" / "evalkit" / "web" / "presets" / f"{name}.json").read_text())
         assert d["interaction_type"] == name and all(r["value"]["source"] == "guess" for r in d["rules"])
 
 

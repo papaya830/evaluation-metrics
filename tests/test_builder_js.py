@@ -10,8 +10,8 @@ import pytest
 
 from evalkit.scenarios.builder import scenario_yaml, sentence
 
-CORE = Path(__file__).resolve().parents[1] / "evalkit" / "web" / "builder_core.js"
-SPEC = Path(__file__).resolve().parents[1] / "evalkit" / "scenarios" / "builder_spec.json"
+CORE = Path(__file__).resolve().parents[1] / "src" / "evalkit" / "web" / "builder_core.js"
+SPEC = Path(__file__).resolve().parents[1] / "src" / "evalkit" / "scenarios" / "builder_spec.json"
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 
 

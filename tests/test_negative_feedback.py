@@ -14,7 +14,7 @@ from test_hard_limit import GAP, TABLE
 from test_metrics_page import needs_node
 
 ROOT = Path(__file__).resolve().parents[1]
-CORE = ROOT / "evalkit" / "web" / "rules_core.js"
+CORE = ROOT / "src" / "evalkit" / "web" / "rules_core.js"
 SHA = "74f964633a76" + "0" * 52
 
 
@@ -140,7 +140,7 @@ def test_a_typed_limit_replaces_an_adopted_one_without_leftover_origin_fields():
 # ---- suggested limits: offered by the scenario file, never used by a verdict -------------------------------------------------------------
 
 def test_shipped_scenarios_offer_suggested_limits_with_a_basis_and_the_demo_values():
-    demo = yaml.safe_load((ROOT / "configs" / "demo.yaml").read_text())
+    demo = yaml.safe_load((ROOT / "src" / "evalkit" / "configs" / "demo.yaml").read_text())
     for name in ("handshake", "hug"):
         sl = load_scenario(name).suggested_limits
         assert sl, name
@@ -152,7 +152,7 @@ def test_shipped_scenarios_offer_suggested_limits_with_a_basis_and_the_demo_valu
 
 
 def test_suggested_limits_are_validated_and_change_no_threshold_or_metric_setting():
-    base = yaml.safe_load((ROOT / "evalkit" / "scenarios" / "handshake.yaml").read_text())
+    base = yaml.safe_load((ROOT / "src" / "evalkit" / "scenarios" / "handshake.yaml").read_text())
     without = {k: v for k, v in base.items() if k != "suggested_limits"}
     a, b = scenario_from_dict(without), scenario_from_dict(base)
     assert a.thresholds() == b.thresholds() and a.whole_clip_metrics == b.whole_clip_metrics and a.in_window_metrics == b.in_window_metrics    # no threshold or metric depends on them
@@ -165,5 +165,5 @@ def test_suggested_limits_are_validated_and_change_no_threshold_or_metric_settin
 
 
 def test_the_scenario_export_keeps_suggested_limits():
-    src = (ROOT / "web" / "metrics_prototype" / "js" / "41_scenario.js").read_text()
+    src = (ROOT / "src" / "evalkit" / "web" / "metrics_prototype" / "js" / "41_scenario.js").read_text()
     assert '"suggested_limits"' in src.split("const SCENARIO_KEYS")[1].split("\n")[0]

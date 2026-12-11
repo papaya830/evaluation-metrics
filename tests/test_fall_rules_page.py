@@ -30,7 +30,7 @@ from test_thresholds_page import SUCCESS_BLOCK, with_thresholds
 from test_viewer_page import TO_LINES
 
 ROOT = Path(__file__).resolve().parents[1]
-WEB = ROOT / "web" / "metrics_prototype"
+WEB = ROOT / "src" / "evalkit" / "web" / "metrics_prototype"
 STEPS = [{"hash": "#rules"}, *[{"button": "Next: " + n} for n in ("When it happens", "How long it holds", "Metrics", "Pass/fail lines")]]
 
 

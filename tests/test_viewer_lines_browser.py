@@ -22,8 +22,6 @@ CHROME = os.environ.get("IB_CHROME", "/usr/bin/google-chrome")
 IB_RUNS = Path(os.environ.get("IB_RUNS", "IB_RUNS-is-not-set")).expanduser()
 pw = pytest.importorskip("playwright.async_api", reason="needs playwright")
 pytestmark = pytest.mark.skipif(not PAGE or not Path(CHROME).is_file() or not (IB_RUNS / "manifest.json").is_file(), reason="needs IB_LINES_PAGE (a served page), Chrome and the local runs")
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "third_party" / "ib_viewer"))
 STATE = """() => (ui.v3 || []).map((x) => ({ mode: x.tl.mode, method: x.tl.method, ready: x.ready, canLine: x.canLine, fall: x.fallFrame, worst: x.stats ? x.stats.worst : null,
    from: x.s ? x.s.from : null, to: x.s ? x.s.to : null, gapText: x.gap.textContent, cap: x.cap.textContent, n: x.c.n_frames, src: x.frame.getAttribute("src"),
    info: x.ready ? JSON.parse(x.frame.contentWindow.ibViewer.measureInfo()) : null })) """
@@ -31,8 +29,8 @@ STATE = """() => (ui.v3 || []).map((x) => ({ mode: x.tl.mode, method: x.tl.metho
 
 def replays(tmp):
     import mujoco
-    import build_ib_viewer3d as B
-    import ib_manifest as M
+    from evalkit.tools import build_ib_viewer3d as B
+    from evalkit.tools import ib_manifest as M
     man = M.load(IB_RUNS / "manifest.json")
     model = mujoco.MjModel.from_xml_path(str(man["runs"][0]["model"]))
     ids, names = B.mesh_bodies(model, 2)

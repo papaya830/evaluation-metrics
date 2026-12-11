@@ -11,7 +11,7 @@ import pytest
 
 from test_metrics_page import needs_node
 
-WEB = Path(__file__).resolve().parents[1] / "web"
+WEB = Path(__file__).resolve().parents[1] / "src" / "evalkit" / "web"
 CORE = WEB / "metrics_prototype" / "js" / "00_core.js"
 JS = r"""
 global.window = { EM_CONFIG: { theme: {}, tabs: {}, metrics: { headline: {}, curveKeys: [] }, viewer: {} }, EM_DATA: { data: null, spec: null, presets: null } };

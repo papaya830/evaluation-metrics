@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_ready_targets_in_the_manifest_are_possible_values():
-    cfg = yaml.safe_load((ROOT / "configs" / "demo.yaml").read_text())
+    cfg = yaml.safe_load((ROOT / "src" / "evalkit" / "configs" / "demo.yaml").read_text())
     for typ, lines in cfg["lines"].items():
         for ln in lines:
             assert ln["unit"] == "cm" and ln["must_be"] in ("at_most", "at_least")                # distances and depths only: a fraction would need 0 to 1

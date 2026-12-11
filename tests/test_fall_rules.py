@@ -69,7 +69,7 @@ def test_the_bases_assigned_before_are_kept_for_every_moved_constant():
 def test_cli_defaults_equal_the_config_defaults():
     from evalkit.cli import main as _m  # noqa: F401
     import argparse
-    text = (ROOT / "evalkit" / "cli.py").read_text()
+    text = (ROOT / "src" / "evalkit" / "cli.py").read_text()
     for flag, key in (('"--theta", type=float, default=0.2', "skating.theta_m_s"), ('"--tolerance-cm", type=float, default=2.0', "contact.tolerance_cm"), ('"--floor-height", type=float, default=0.0', "floor.height_m")):
         assert flag in text and TH.default_value(key) == float(flag.split("default=")[1])
 

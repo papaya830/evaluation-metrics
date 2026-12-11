@@ -17,7 +17,7 @@ from evalkit.scenarios.scenario import load_scenario, window_sensitivity
 from evalkit.synthetic import ROBOT_LINKS, make_clip
 
 ROOT = Path(__file__).resolve().parents[1]
-CFG = load_robot_config(ROOT / "configs" / "robots" / "synthetic.yaml")
+CFG = load_robot_config(ROOT / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml")
 HUG, HS = load_scenario("hug"), load_scenario("handshake")
 
 

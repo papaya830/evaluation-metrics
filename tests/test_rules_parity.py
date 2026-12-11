@@ -12,7 +12,7 @@ from evalkit import rules as R
 from test_hard_limit import GAP
 from test_metrics_page import needs_node
 
-CORE = Path(__file__).resolve().parents[1] / "evalkit" / "web" / "rules_core.js"
+CORE = Path(__file__).resolve().parents[1] / "src" / "evalkit" / "web" / "rules_core.js"
 LIM = 40.0
 
 

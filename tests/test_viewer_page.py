@@ -43,7 +43,7 @@ def test_the_viewer_offers_only_gmr_and_omni_and_their_colours_stay_orange_and_b
 
     from evalkit.viewer_options import viewer_options
     assert viewer_options()["methods"] == ["gmr", "omni"]
-    web = Path(__file__).resolve().parents[1] / "web" / "metrics_prototype" / "config"
+    web = Path(__file__).resolve().parents[1] / "src" / "evalkit" / "web" / "metrics_prototype" / "config"
     colors, theme = json.loads((web / "viewer.json").read_text())["colors"], json.loads((web / "theme.json").read_text())["colors"]
     assert (colors[1], colors[2]) == ("#D85A30", "#378ADD") and (theme["gmr"], theme["omni"]) == ("#D85A30", "#378ADD")   # viewer 2 and 3 (GMR, Omni by default); the old method colours agree
 

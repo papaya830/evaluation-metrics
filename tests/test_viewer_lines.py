@@ -19,12 +19,11 @@ import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools"))
-import build_ib_viewer3d as B  # noqa: E402
-import ib_godot as GW  # noqa: E402
+from evalkit.tools import build_ib_viewer3d as B  # noqa: E402
+from evalkit.tools import ib_godot as GW  # noqa: E402
 
-PATCH = ROOT / "third_party" / "ib_viewer" / "viewer.patch"
-WEB = ROOT / "web" / "metrics_prototype"
+PATCH = ROOT / "src" / "evalkit" / "third_party" / "ib_viewer" / "viewer.patch"
+WEB = ROOT / "src" / "evalkit" / "web" / "metrics_prototype"
 IB_REPO = Path(os.environ.get("IB_REPO", "IB_REPO-is-not-set")).expanduser()
 GODOT = Path(os.environ.get("GODOT", "GODOT-is-not-set")).expanduser()
 IB_RUNS = Path(os.environ.get("IB_RUNS", "IB_RUNS-is-not-set")).expanduser()
@@ -256,7 +255,7 @@ def test_the_label_equals_the_reports_series_on_the_real_runs_including_the_wors
     """For every clip, retargeter and mode of the local runs: the line's label equals the number the report's series gives for that frame, on all frames, so also on the clip's
     worst frame and the first fall frame (both are named in the failure message when they differ)."""
     import mujoco
-    import ib_manifest as M
+    from evalkit.tools import ib_manifest as M
     man = M.load(IB_RUNS / "manifest.json")
     model = mujoco.MjModel.from_xml_path(str(man["runs"][0]["model"]))
     ids, names = B.mesh_bodies(model, 2)

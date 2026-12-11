@@ -21,7 +21,7 @@ from evalkit.synthetic import make_clip
 from test_adapters import mjcf  # noqa: F401  (fixture)
 
 ROOT = Path(__file__).resolve().parents[1]
-CFG = load_robot_config(ROOT / "configs" / "robots" / "synthetic.yaml")
+CFG = load_robot_config(ROOT / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml")
 HS = load_scenario("handshake")
 GAPKEY = {"hug": "hand_gap_wrist_min4_hug", "handshake": "hand_gap_wrist_rr_handshake"}
 SEVEN = ("{gap},foot_penetration_max_depth,foot_skating_duration,sphere_inter_robot_penetration,awd,contact_prf1,"
@@ -79,7 +79,7 @@ def test_clips_yaml_defaults_and_overrides(tmp_path):
 def test_cli_run_picks_the_scenario_from_clips_yaml(tmp_path, capsys):
     p = save_npz(make_clip(clip_id="377", method="m"), tmp_path / "c.npz")
     cfgp = tmp_path / "r.yaml"
-    cfgp.write_text((ROOT / "configs" / "robots" / "synthetic.yaml").read_text())
+    cfgp.write_text((ROOT / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml").read_text())
     assert main(["run", "--clip", str(p), "--out", str(tmp_path / "o"), "--robot-config", str(cfgp)]) == 0
     assert "clip 377 -> handshake" in capsys.readouterr().out
 
@@ -114,10 +114,10 @@ def test_export_long_values_equal_report_json(tmp_path, scenario, n_metrics):
              (make_clip(method="good", clip_id="cl"), make_clip(method="never", clip_id="cl", robot_gap=(1.2, 1.2, (0, 0))),
               dataclasses.replace(make_clip(source="physics_output", method="pd_on", clip_id="cl"), root_pinned=True))]
     cfgp = tmp_path / "r.yaml"
-    cfgp.write_text((ROOT / "configs" / "robots" / "synthetic.yaml").read_text())
+    cfgp.write_text((ROOT / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml").read_text())
     if scenario == "hug":   # the synthetic clip never gets within the stock hug tau: loosen it so a window exists
         import yaml
-        d = yaml.safe_load((ROOT / "evalkit" / "scenarios" / "hug.yaml").read_text())
+        d = yaml.safe_load((ROOT / "src" / "evalkit" / "scenarios" / "hug.yaml").read_text())
         d["trigger"]["tau_m"] = 3.0
         scenario = str(tmp_path / "hug_loose.yaml")
         (tmp_path / "hug_loose.yaml").write_text(yaml.safe_dump(d))
@@ -175,7 +175,7 @@ def clip_with_rubber_hands(offset=(0.05, 0.05, 0.05)):
 
 def loose(name):
     import yaml
-    d = yaml.safe_load((ROOT / "evalkit" / "scenarios" / f"{name}.yaml").read_text())
+    d = yaml.safe_load((ROOT / "src" / "evalkit" / "scenarios" / f"{name}.yaml").read_text())
     d["trigger"]["tau_m"] = 3.0
     from evalkit.scenarios.scenario import scenario_from_dict
     return scenario_from_dict(d)

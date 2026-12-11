@@ -107,7 +107,7 @@ def success_flags(res):
 def real_variant(run, offset=None):
     """(window-mean hand gap in cm, success flags) of the kinematic reference with the wrist origin (offset None) or a hand point in the wrist link frame."""
     r, ref, model, imp, saved = run
-    cfg = load_robot_config(ROOT / "configs" / "robots" / "g1_mjlab.yaml")
+    cfg = load_robot_config(ROOT / "src" / "evalkit" / "configs" / "robots" / "g1_mjlab.yaml")
     if offset is not None:
         cfg = with_hand_point(cfg, offset)
     clip = convert_reference(ref, model, imp, cfg, clip_id=r["clip"], method=f"ib_{r['retargeter']}")

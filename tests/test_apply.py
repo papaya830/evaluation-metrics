@@ -18,7 +18,7 @@ from evalkit.serve import HOST, apply_request, make_server
 from evalkit.synthetic import make_clip
 
 ROOT = Path(__file__).resolve().parents[1]
-SYN = ("--robot-config", str(ROOT / "configs" / "robots" / "synthetic.yaml"))
+SYN = ("--robot-config", str(ROOT / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml"))
 CH = {"name": "applied_rule", "interaction": "handshake", "trigger_cm": 35, "trigger_min_frames": 5, "success": {"cm": 30, "min_frames": 10}}
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 
@@ -175,10 +175,7 @@ const snap = () => ({ hash: sb.location.hash, rootText: root.textContent, button
 
 
 def _page_run(tmp_path, report_path, spec, mutate=None, curves=()):
-    sys.path.insert(0, str(ROOT / "tools"))
-    spec_ = importlib.util.spec_from_file_location("bmp", ROOT / "tools" / "build_metrics_page.py")
-    B = importlib.util.module_from_spec(spec_)
-    spec_.loader.exec_module(B)
+    from evalkit.tools import build_metrics_page as B
     out = tmp_path / f"page{len(list(tmp_path.glob('page*')))}"
     from test_metrics_page import page_js
     (tmp_path / "p.js").write_text(page_js(B.build_page([report_path], out, curves=curves), mutate))

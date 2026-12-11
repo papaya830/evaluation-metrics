@@ -21,7 +21,7 @@ from test_physics_export_page import EXPORT, blocks, demo, rows_of, run  # noqa:
 from test_thresholds import result
 
 ROOT = Path(__file__).resolve().parents[1]
-WEB = ROOT / "web" / "metrics_prototype"
+WEB = ROOT / "src" / "evalkit" / "web" / "metrics_prototype"
 KIN = json.loads(json.dumps(result("handshake")["meta"]["thresholds"]))
 SUCCESS_BLOCK = {"success": False, "dist_m": 0.3, "closest_gap_m": 0.3019, "n_window_frames": 74, "n_frames_under_threshold": 0, "margin_m": -0.0019, "threshold_label": "at default threshold 0.3 m"}
 
@@ -171,7 +171,7 @@ def test_the_demo_levels_and_hard_limits_are_labelled_as_example_values_with_the
 
 
 def test_no_lower_is_better_claim_is_left_in_the_page_sources():
-    text = "\n".join(p.read_text() for p in sorted((WEB / "js").glob("*.js"))) + (ROOT / "web" / "demo_page.js").read_text()
+    text = "\n".join(p.read_text() for p in sorted((WEB / "js").glob("*.js"))) + (ROOT / "src" / "evalkit" / "web" / "demo_page.js").read_text()
     assert '" is better"' not in text and "smaller is better" not in text and "guessed thresholds" not in text and "Built-in v1 rule" not in text
     assert "registry convention" in text
 

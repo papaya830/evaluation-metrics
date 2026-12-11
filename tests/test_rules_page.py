@@ -13,7 +13,7 @@ from test_apply import _page_run, page_report  # noqa: F401  (fixture)
 from test_library import user_dir  # noqa: F401  (autouse fixture: an empty configs/user/)
 from test_metrics_page import needs_node
 
-WEB = Path(__file__).resolve().parents[1] / "web" / "metrics_prototype"
+WEB = Path(__file__).resolve().parents[1] / "src" / "evalkit" / "web" / "metrics_prototype"
 LOGIC = r"""
 const C = require(process.argv[1]), job = JSON.parse(require('fs').readFileSync(0, 'utf8')), cfg = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));   // node -e: argv[1] is the first argument
 const cands = cfg.bank.metrics.map((m) => ({ scope: m.scope, words: [m.key, m.scope, ...m.aliases] }));
