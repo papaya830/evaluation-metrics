@@ -15,6 +15,7 @@ from pathlib import Path
 
 import yaml
 
+from .schemas import check_report_record
 from .registry import load_registry
 from .selection import applies, headline, metric_status
 from . import resources as RS
@@ -91,6 +92,8 @@ def read_records(paths) -> list:
             data = json.load(fh)
         if not isinstance(data, list) or any(not isinstance(r, dict) or "result" not in r for r in data):
             raise ValueError(f"{p}: not a report.json (expected a list of run records)")
+        for r in data:
+            check_report_record(r, str(p))
         out += data
     return out
 

@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .schemas import report_stamp
 from .cli_util import to_jsonable
 from .metric_tags import _record, origin_for_key, result_origins, result_tags, tag_for_key, tags_str
 from .thresholds import describe_for_metric
@@ -638,7 +639,7 @@ def write_csv(path, runs, primary: str = PRIMARY_PROFILE) -> Path:
 def json_records(runs) -> list:
     """The run results exactly as they are written to report.json (NaN -> null, no arrays). Plots that must not use
     anything but the JSON read this."""
-    return json.loads(json.dumps(to_jsonable([{"clip_id": r.clip_id, "variant": r.variant, "keypoint_profile": r.profile,
+    return json.loads(json.dumps(to_jsonable([{**report_stamp(), "clip_id": r.clip_id, "variant": r.variant, "keypoint_profile": r.profile,
                                                "result": r.result, "tags": result_tags(r.result),
                                                "origin": {k: v["origin"] for k, v in result_origins(r.result).items()},
                                                "verified": {k: v["verified"] for k, v in result_origins(r.result).items()}} for r in runs]), allow_nan=False))

@@ -49,7 +49,7 @@ def test_every_result_key_has_a_tag_and_report_json_keeps_every_key_and_adds_tag
             for k in r.result[scope]:
                 assert tag_for_key(scope, k), f"untagged {scope}.{k}"
     rec = json_records(runs)[0]
-    assert set(rec) == {"clip_id", "variant", "keypoint_profile", "result", "tags", "origin", "verified"}
+    assert set(rec) == {"schema", "schema_version", "clip_id", "variant", "keypoint_profile", "result", "tags", "origin", "verified"}   # the schema stamp is the only addition
     assert rec["tags"]["whole_clip.awd"] == {"stage": "kinematic", "unit": "pair", "scope": "whole_clip", "source": "reference"}
     assert rec["tags"]["whole_clip.foot_skating"]["unit"] == "per_agent"
     rows = csv_rows(runs)
