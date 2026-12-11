@@ -235,10 +235,7 @@ def _limits_by_model(paths: dict) -> dict:
 def _cmd_report(a) -> int:
     """Comparison report: tables, observations, JSON, CSV and plots for one or more clips and variants."""
     from .adapters import convert_for_method
-    from .metric_tags import metrics_text
-    from .plots import make_all_plots
-    from .report import (hand_gap_text, comparison_tables, hug_diagnostics_text, observations_text, pdf_wrist_text, penetration_text,
-                         reproduction_text, run_report, summary_table, warnings_text, write_csv, write_hug_human_csv, write_json)
+    from .report import run_report
     pp = _paths(a)
     cfg = load_robot_config(a.robot_config) if a.robot_config else find_robot_config("g1")
     mg, mh = a.mjcf_gmr or pp.get("g1_mjcf"), a.mjcf_omni or pp.get("holosoma_g1_mjcf")
@@ -292,25 +289,17 @@ def _cmd_report(a) -> int:
         if f is not None and f.is_file():
             existing.setdefault(c.method, json.loads(f.read_text()))
     from .registry import DEFAULT_SELECTION, RegistryError, resolve
-    from .selection import not_run_reasons, references_footer, selected_table
+    from .report_workflow import report_text, write_outputs
     try:
         keys = resolve(a.metrics or DEFAULT_SELECTION)
     except RegistryError as e:
         raise SystemExit(f"--metrics: {e}")
-    sel = [selected_table(runs, keys), *[f"not run: {k}: {why} ({', '.join(who)})" for (k, why), who in not_run_reasons(runs, keys).items()]]
-    full = [summary_table(runs), hand_gap_text(runs), warnings_text(runs), reproduction_text(runs, expect), hug_diagnostics_text(runs, existing),
-            pdf_wrist_text(runs, expect=expect, tau=expect[1] if expect else 0.2), penetration_text(runs, existing), comparison_tables(runs),
-            observations_text(runs, _limits_by_model({"GMR MJCF": mg, "holosoma MJCF": mh})), metrics_text()]
-    scn_names = sorted({r.result['meta']['scenario'] for r in runs})
-    parts = [*origins, "\n".join(sel), *( [warnings_text(runs)] if a.only_selected else full), physics_part, references_footer(keys, scn_names)]
-    text = "\n\n".join(p for p in parts if p)
-    (out / "report.txt").write_text(text + "\n")
+    text = report_text(runs, keys, origins=origins, physics_part=physics_part, expect=expect, existing=existing,
+                       limits=_limits_by_model({"GMR MJCF": mg, "holosoma MJCF": mh}), only_selected=a.only_selected)
     print(text)
-    jpath = write_json(out / "report.json", runs)
-    written = [jpath, write_csv(out / "report.csv", runs), *write_hug_human_csv(out, runs)]
-    if not a.no_plots:
-        written += make_all_plots(runs, out, theme=a.theme, tau=a.plot_tau, json_path=jpath, metrics=keys)
-    print("\nwrote:\n  " + "\n  ".join(str(w) for w in [out / "report.txt", *written]))
+    written = write_outputs(runs, out, keys, text, plots=not a.no_plots, theme=a.theme, plot_tau=a.plot_tau)
+    jpath = written[1]
+    print("\nwrote:\n  " + "\n  ".join(str(w) for w in written))
     from .summary import make_style, read_records, summary_text
     print("\n" + summary_text(read_records([jpath]), make_style(sys.stdout, a.no_color)))   # reads the file just written
     return 0
