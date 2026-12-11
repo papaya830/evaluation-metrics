@@ -221,17 +221,6 @@ def _cmd_verify_all(a) -> int:
     return 0
 
 
-def _limits_by_model(paths: dict) -> dict:
-    """{label: {joint: [lo, hi]}} for cross-model observation lines (INFERRED comparisons)."""
-    from .adapters import fk
-    out = {}
-    for label, p in paths.items():
-        if p and Path(p).is_file():
-            ji = fk.joint_info(fk.load_model(p))
-            out[label] = {n: [float(lo), float(hi)] for n, lo, hi in zip(ji["names"], ji["lower"], ji["upper"])}
-    return out
-
-
 def _cmd_report(a) -> int:
     """Comparison report: tables, observations, JSON, CSV and plots for one or more clips and variants."""
     from .adapters import convert_for_method
@@ -289,13 +278,13 @@ def _cmd_report(a) -> int:
         if f is not None and f.is_file():
             existing.setdefault(c.method, json.loads(f.read_text()))
     from .registry import DEFAULT_SELECTION, RegistryError, resolve
-    from .report_workflow import report_text, write_outputs
+    from .report_workflow import limits_by_model, report_text, write_outputs
     try:
         keys = resolve(a.metrics or DEFAULT_SELECTION)
     except RegistryError as e:
         raise SystemExit(f"--metrics: {e}")
     text = report_text(runs, keys, origins=origins, physics_part=physics_part, expect=expect, existing=existing,
-                       limits=_limits_by_model({"GMR MJCF": mg, "holosoma MJCF": mh}), only_selected=a.only_selected)
+                       limits=limits_by_model({"GMR MJCF": mg, "holosoma MJCF": mh}), only_selected=a.only_selected)
     print(text)
     written = write_outputs(runs, out, keys, text, plots=not a.no_plots, theme=a.theme, plot_tau=a.plot_tau)
     jpath = written[1]

@@ -13,6 +13,9 @@ dependencies = ["numpy>=1.26", "pyyaml>=6", "matplotlib>=3.8"]
 evalkit = "evalkit.cli:main"
 evalkit-tool = "evalkit.tools.__main__:main"
 
+[project.entry-points."interactionbench.evaluators"]
+evalkit = "evalkit.plugin:get_evaluator"
+
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 fk = ["mujoco>=3"]

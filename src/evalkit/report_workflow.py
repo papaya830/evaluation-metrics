@@ -32,3 +32,14 @@ def write_outputs(runs, out, keys, text: str, *, plots: bool = True, theme=None,
         from .plots import make_all_plots
         written += make_all_plots(runs, out, theme=theme, tau=plot_tau, json_path=jpath, metrics=keys)
     return [out / "report.txt", *written]
+
+
+def limits_by_model(paths: dict) -> dict:
+    """{label: {joint: [lo, hi]}} for the cross-model observation lines (INFERRED comparisons); a path that is not a file is left out."""
+    from .adapters import fk
+    out = {}
+    for label, p in paths.items():
+        if p and Path(p).is_file():
+            ji = fk.joint_info(fk.load_model(p))
+            out[label] = {n: [float(lo), float(hi)] for n, lo, hi in zip(ji["names"], ji["lower"], ji["upper"])}
+    return out
