@@ -369,7 +369,7 @@ def _cmd_summary(a) -> int:
 
 def _cmd_serve(a) -> int:
     from .serve import serve
-    serve(a.site, a.port, a.npz_dir, a.clips_config)
+    serve(a.site, a.port, a.npz_dir, a.clips_config, user_dir=a.user_dir, applied_root=a.applied_root)
     return 0
 
 
@@ -585,6 +585,8 @@ def main(argv=None) -> int:
     sv = sub.add_parser("serve", help="serve an exported site on 127.0.0.1 only, with a bounded /api/validate for the builder page")
     sv.add_argument("--site", required=True, help="folder written by export-site"), sv.add_argument("--port", type=int, default=8765)
     sv.add_argument("--npz-dir", default="data/common"), sv.add_argument("--clips-config", default=None)
+    sv.add_argument("--user-dir", help="where the Library page writes your interaction types (default: EVALKIT_USER_DIR, else ./configs/user)")
+    sv.add_argument("--applied-root", help="where /api/apply writes its reports: a folder named applied inside a folder named site, or inside EVALKIT_SITE_ROOT (default ./site/applied)")
     sv.set_defaults(fn=_cmd_serve)
     es = sub.add_parser("export-site", help="manifest.json, videos and index.html for a static results viewer")
     es.add_argument("--reports", nargs="+", required=True, help="results/<clip> directories (each with report.json)")

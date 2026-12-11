@@ -207,8 +207,9 @@ def make_server(site, port=8765, npz_dir="data/common", clips_config=None, appli
     return ThreadingHTTPServer((HOST, port), partial(h, directory=str(site)))
 
 
-def serve(site, port=8765, npz_dir="data/common", clips_config=None, echo=print):
-    srv = make_server(site, port, npz_dir, clips_config)
+def serve(site, port=8765, npz_dir="data/common", clips_config=None, echo=print, user_dir=None, applied_root=None):
+    """`user_dir`: where the Library page writes your interaction types; `applied_root`: where /api/apply writes (a folder named applied inside the site folder). Defaults: EVALKIT_USER_DIR / ./configs/user and EVALKIT_SITE_ROOT / ./site."""
+    srv = make_server(site, port, npz_dir, clips_config, **({"user_dir": Path(user_dir)} if user_dir else {}), **({"applied_root": Path(applied_root)} if applied_root else {}))
     echo(f"serving {site} at http://{HOST}:{srv.server_address[1]}/ (local only; Ctrl-C to stop)\n"
          f"  scenario builder: http://{HOST}:{srv.server_address[1]}/builder.html\n"
          f"  POST /api/apply runs the report into site/applied/<timestamp>/ (at most {APPLY_TIMEOUT_S:g} s each)")
