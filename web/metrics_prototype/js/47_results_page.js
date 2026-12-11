@@ -233,9 +233,23 @@ function thresholdsCard(t, physBlk) {
     rows.length ? h("table", { class: "rtab" }, h("thead", {}, h("tr", {}, ["Threshold", "Value", "Basis and origin", "Source"].map((x) => h("th", { text: x })))), h("tbody", {}, rows))
       : h("p", { class: "small" }, basisChips(null), " This report records no basis for its thresholds."));
 }
+// The shown physics runs against the reader's hard limit on the hand gap (the one metric with a per-frame series): [{tl, name, f}], f = limitFacts (null: no limit set).
+const physicsTargets = (ty) => shownTiles(vw()).filter((tl) => isPhysicsTile(tl) && physicsOf(tl) && typeById(tl.type) === ty).map((tl) => ({ tl, name: tileRun(tl) || candName(tl.method) + " physics", f: limitFacts(tl) }));
+function physicsTargetsNode(phys) {
+  const open = (f) => () => { vw().frame = f; location.hash = "#viewer"; };
+  const row = (q) => { const f = q.f, u = f ? " " + f.unit : "";
+    return h("div", { class: "small", "data-kind": "physics-target" }, h("b", { text: q.name + ", hand gap: " }),
+      !f ? h("span", { "data-kind": "no-limit", text: "no limit set" })
+        : f.first === null ? h("span", { "data-kind": "within", text: "within your hard limit of " + fmt(f.limit) + u + " (worst " + fmt(f.worstValue) + u + " at frame " + f.worst + ")" })
+        : [statusChip({ status: "fails" }), " fails past " + fmt(f.limit) + u + " (" + limitBasisText(f.hl) + "); first past it at frame " + f.first + " (" + secText(f.first, f.fps) + ") ",
+          h("button", { class: "small", onclick: open(f.first), "aria-label": "Open the Viewer at frame " + f.first + " (" + q.name + ", first past the limit)" }, "Open at frame " + f.first),
+          " worst " + fmt(f.worstValue) + u + " at frame " + f.worst + " ", h("button", { class: "small", onclick: open(f.worst), "aria-label": "Open the Viewer at frame " + f.worst + " (" + q.name + ", worst)" }, "Open at frame " + f.worst)]); };
+  return h("div", { "data-kind": "physics-targets" }, h("h3", { text: "Physics runs" }), phys.map(row));
+}
 function targetsCard(ty, robots) {
-  const doc = linesDoc(ty), live = robots.filter((x) => x.run);
-  if (!doc.rules.length || !live.length) return null;
+  const doc = linesDoc(ty), live = robots.filter((x) => x.run), phys = physicsTargets(ty);
+  if (!doc.rules.length || !(live.length || phys.length)) return null;
+  if (!live.length) return h("div", { class: "wcard" }, h("h2", { text: "Your passing targets" }), physicsTargetsNode(phys));
   const rows0 = RulesCore.metricRows(live[0].run.t);
   const results = live.map((x) => ({ x, res: RulesCore.evaluate(doc, ty.id === x.run.t.header.scenario ? x.run.t : { ...x.run.t, header: { ...x.run.t.header, scenario: ty.id } }) }));
   const count = ({ x, res }, s) => res.rows.filter((r) => r.cells[x.run.col].status === s).length;
@@ -255,7 +269,8 @@ function targetsCard(ty, robots) {
             dt && dt.yours ? h("div", { class: "small muted", "data-kind": "yours" }, "yours: " + closenessText(dt.yours, u)) : null,
             h("div", { class: "small muted", "data-kind": "default" }, defaultText(dt && dt.def)),
             c.first_frame !== undefined ? h("div", { class: "small", "data-kind": "first-past" }, "first past your limit at frame " + c.first_frame + " (" + secText(c.first_frame, x.run.t.header.fps) + ") ", h("button", { class: "small", onclick: open(c.first_frame), "aria-label": "Open the Viewer at frame " + c.first_frame + " (first past the limit)" }, "Open at frame " + c.first_frame)) : null,
-            c.worst_frame !== undefined ? h("div", { class: "small" }, "worst " + fmt(c.worst_value) + u + " at frame " + c.worst_frame + " ", h("button", { class: "small", onclick: open(c.worst_frame), "aria-label": "Open the Viewer at frame " + c.worst_frame + " (" + candName(x.tl.method) + ", " + (m ? displayName(m) : rule.metric) + ")" }, "Open at frame " + c.worst_frame)) : null); })); }));
+            c.worst_frame !== undefined ? h("div", { class: "small" }, "worst " + fmt(c.worst_value) + u + " at frame " + c.worst_frame + " ", h("button", { class: "small", onclick: open(c.worst_frame), "aria-label": "Open the Viewer at frame " + c.worst_frame + " (" + candName(x.tl.method) + ", " + (m ? displayName(m) : rule.metric) + ")" }, "Open at frame " + c.worst_frame)) : null); })); }),
+    phys.length ? physicsTargetsNode(phys) : null);
 }
 function renderResults() {
   const r = rs(), robots = robotRuns(), first = robots.find((x) => x.run), ty = first && typeById(first.tl.type);
@@ -276,7 +291,7 @@ function renderResults() {
     r.open ? (ety ? exportPanel(m) : h("p", { class: "small", role: "status", text: "Nothing to export: no viewer shows a run with results." })) : null,
     h("h2", { text: "What each viewer is showing" }), h("div", { class: "vgrid" }, shownTiles(vw()).map((tl, i) => (tl.kind ? viewerCard(tl, i) : null)).filter(Boolean)),
     failBanner(vw(), (f) => { vw().frame = f; location.hash = "#viewer"; }), ...fallBanners(vw()), limitNote(vw()),
-    ty ? targetsCard(ty, robots) : null,
+    ety ? targetsCard(ety, robots) : null,
     thresholdsCard(first && first.run && first.run.t, (ex.find((x) => x.phys) || {}).phys),
     ty ? h("div", { class: "rlayout" }, h("div", { class: "wcard" }, h("h3", { text: "Metrics" }), h("p", { class: "small muted", text: on.filter((s) => all.some((x) => x.scope === s)).length + " of " + all.length + " ticked" }),
       CONFIG.bank.groups.filter(([gid]) => gid !== "physical").flatMap(([gid, title]) => [h("p", { class: "glabel", text: title }), ...all.filter((x) => x.group === gid).map((x) => h("label", { class: "xo" },

@@ -40,7 +40,7 @@ function poly(t, vals, style, sc0, from) {   // sc0: the scale the card was draw
 const GAP_STYLE = {
   humanRaw: "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:6 4", humanScaled: "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:1 4;stroke-linecap:round",
   threshold: "stroke:var(--amber-fg);stroke-width:1.5;stroke-dasharray:2 3", cursor: "stroke:var(--fg);stroke-width:1.5",
-  limit: "stroke:#b3261e;stroke-width:1.5;stroke-dasharray:7 3", fall: "stroke:#b3261e;stroke-width:1.5;stroke-dasharray:3 3", fallFill: "rgba(179,38,30,.07)", failSeg: "stroke:#b3261e;stroke-width:3.5;stroke-linecap:round",
+  limit: "stroke:#b3261e;stroke-width:1.5;stroke-dasharray:7 3", fall: "stroke:#b3261e;stroke-width:1.5;stroke-dasharray:3 3", fallFill: "rgba(179,38,30,.07)", fallNeutral: "stroke:var(--muted);stroke-width:1.5;stroke-dasharray:3 3", fallFillNeutral: "rgba(128,128,128,.08)", failSeg: "stroke:#b3261e;stroke-width:3.5;stroke-linecap:round",
   windowFill: "rgba(55,138,221,.18)", holdFill: "rgba(216,90,48,.2)", robot: (col, selected) => "stroke:" + col + ";stroke-width:2" + (selected ? "" : ";opacity:.6"),
 };
 // the one sentence for what is flagged; the replay panel's "Flagged:" line and the chart legend both use it
@@ -66,10 +66,11 @@ function curveCard(t, lim, mode) {
   const sel = t.columns[st.method], selWin = (cv.candidates[sel] || Object.values(cv.candidates)[0]).windows;
   selWin.forEach((w) => svg.append(sv("rect", { x: chartX(t, w[0]), y: CH.T, width: chartX(t, w[1]) - chartX(t, w[0]), height: sc.plotH, fill: GAP_STYLE.windowFill }, sv("title", { text: "scored window" }))));
   t.header.windows.forEach((w) => { if (w.hold_start_s != null) svg.append(sv("rect", { x: chartX(t, w.hold_start_s * fps), y: CH.T, width: chartX(t, w.hold_end_s * fps) - chartX(t, w.hold_start_s * fps), height: sc.plotH, fill: GAP_STYLE.holdFill }, sv("title", { text: "hold" }))); });
+  const mine = typeof fallsAreMine === "function" && fallsAreMine(), fallLine = mine ? GAP_STYLE.fall : GAP_STYLE.fallNeutral;
   const falls = sc.labels.filter((c) => cv.candidates[c].fall_s != null).map((c) => ({ c, f: cv.candidates[c].fall_s * fps }));   // a physics run that fell: the first fall time (either robot)
-  falls.forEach(({ c, f }) => svg.append(sv("rect", { x: chartX(t, f), y: CH.T, width: Math.max(0, CH.W - CH.R - chartX(t, f)), height: sc.plotH, fill: GAP_STYLE.fallFill }, sv("title", { text: "after the first fall of the physics run" })),
-    sv("line", { x1: chartX(t, f), x2: chartX(t, f), y1: CH.T, y2: CH.T + sc.plotH, style: GAP_STYLE.fall }, sv("title", { text: "first fall " + fmt(cv.candidates[c].fall_s) + " s" })),
-    sv("text", { class: "cand", x: chartX(t, f) + 4, y: CH.T + 22, fill: "#b3261e", text: "first fall " + fmt(cv.candidates[c].fall_s) + " s (" + candName(c) + ")" })));
+  falls.forEach(({ c, f }) => svg.append(sv("rect", { x: chartX(t, f), y: CH.T, width: Math.max(0, CH.W - CH.R - chartX(t, f)), height: sc.plotH, fill: mine ? GAP_STYLE.fallFill : GAP_STYLE.fallFillNeutral }, sv("title", { text: "after the first fall of the physics run" })),
+    sv("line", { x1: chartX(t, f), x2: chartX(t, f), y1: CH.T, y2: CH.T + sc.plotH, style: fallLine }, sv("title", { text: "first fall " + fmt(cv.candidates[c].fall_s) + " s" })),
+    sv("text", { class: "cand", x: chartX(t, f) + 4, y: CH.T + 22, fill: mine ? "#b3261e" : "var(--muted)", text: "first fall " + fmt(cv.candidates[c].fall_s) + " s (" + candName(c) + ")" })));
   svg.append(sv("line", { class: "axis", x1: CH.L, x2: CH.W - CH.R, y1: y(0), y2: y(0) }), sv("line", { class: "axis", x1: CH.L, x2: CH.L, y1: CH.T, y2: y(0) }),
     sv("text", { class: "cand", x: CH.L - 4, y: y(0) + 3, "text-anchor": "end", text: "0" }), sv("text", { class: "cand", x: CH.L - 4, y: CH.T + 8, "text-anchor": "end", text: fmt(sc.ymax) + " cm" }),
     sv("text", { class: "cand", x: CH.L, y: CH.H - 6, text: "0 s" }), sv("text", { class: "cand", x: CH.W - CH.R, y: CH.H - 6, "text-anchor": "end", text: ((sc.N - 1) / fps).toFixed(2) + " s" }));
@@ -113,7 +114,7 @@ function curveCard(t, lim, mode) {
     w0 ? li(swBox(GAP_STYLE.windowFill), "interaction window (frames " + w0[0] + " to " + (w0[1] - 1) + ", " + candName(sel) + ")") : null,
     holdDrawn ? li(swBox(GAP_STYLE.holdFill), "hold phase") : null,
     li(swDots(cols), far ? "closest to the human (dot on a curve)" : "closest frame (dot on a curve)"),
-    ...falls.map(({ c }) => li(swLine(GAP_STYLE.fall), "first fall of " + candName(c) + ", " + fmt(cv.candidates[c].fall_s) + " s: the shaded part after it is measured after a fall")),
+    ...falls.map(({ c }) => li(swLine(fallLine), "first fall of " + candName(c) + ", " + fmt(cv.candidates[c].fall_s) + " s: the shaded part after it is measured after a fall")),
     li(swLine(GAP_STYLE.cursor), "current frame"),
     far ? null : li(swBars(cols), "bars under the plot, one row per robot. Flagged: " + flagText(lim || { cm: thr, src: srcWord }) + "."));
   return h("div", { class: "wcard" }, h("h3", { text: far ? "Difference from the human's hand gap per frame (cm)" : "Hand gap per frame (cm)" }), legend, svg,

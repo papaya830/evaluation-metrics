@@ -272,3 +272,75 @@ def test_the_fall_banner_follows_the_fall_rule_the_reader_chose():
     assert out["jumped"] == out["first_fall_frame"]
     assert out["rule_c"]["fall"] == 0 and len(out["rule_c"]["rerun"]) == 1 and "you chose rule C" in out["rule_c"]["rerun"][0]   # a report made with rule A is not shown as rule C's fall
     assert not logs, logs[:3]
+
+
+FALL_STYLES = """() => ({ chart: [...document.querySelectorAll('svg line')].filter((l) => (l.querySelector('title') || {}).textContent?.startsWith('first fall')).map((l) => l.getAttribute('style')),
+  marks: [...document.querySelectorAll('[data-kind=fall-mark]')].map((p) => ({ text: p.textContent, color: p.style.color, muted: p.classList.contains('muted') })) })"""
+
+
+def test_a_fall_is_neutral_until_the_reader_picks_a_fall_rule_and_red_only_after():
+    async def go(p):
+        b, pg, logs = await open_rules(p)
+        await to_viewer(pg)
+        out = {"before": await pg.evaluate(FALL_STYLES), "banner_before": await pg.locator(".failmsg[data-kind=fall]").count()}
+        await pg.evaluate("location.hash = '#rules'")
+        await pg.wait_for_selector("h1:has-text('Rules')")
+        for _ in range(8):
+            if await pg.evaluate("rl().step") == 6:
+                break
+            await pg.locator(".nav button", has_text="Next:").first.click()
+        await pg.get_by_role("group", name="Fall rule").get_by_role("button", name="Rule A (default)").click()
+        await pg.get_by_role("button", name="Next: open in Viewer").click()
+        await pg.wait_for_function("location.hash === '#viewer'", timeout=15000)
+        await pg.wait_for_function(READY, timeout=180000)
+        await asyncio.sleep(1.5)
+        out["after"] = await pg.evaluate(FALL_STYLES)
+        await b.close()
+        return out, logs
+    out, logs = run(go)
+    assert out["before"]["chart"] and all("#b3261e" not in s and "var(--muted)" in s for s in out["before"]["chart"])      # drawn, but in neutral grey
+    assert all(m["color"] == "" for m in out["before"]["marks"]) and out["banner_before"] == 0
+    assert out["after"]["chart"] and all("#b3261e" in s for s in out["after"]["chart"])                                   # red once the reader chose the rule
+    assert out["before"]["marks"] and all(m["muted"] for m in out["before"]["marks"])                                       # the card's "after a fall" mark: neutral text
+    assert out["after"]["marks"] and all(m["color"] != "" and not m["muted"] for m in out["after"]["marks"])
+    assert not logs, logs[:3]
+
+
+def test_physics_runs_are_in_the_results_targets_and_in_the_suggested_limit_note():
+    async def go(p):
+        b, pg, logs = await open_rules(p)
+        await to_viewer(pg)
+        out = {"facts_none": await pg.evaluate(FACTS)}
+        await pg.evaluate("location.hash = '#results'")
+        await pg.wait_for_selector("[data-kind=physics-targets]")
+        out["none"] = await pg.locator("[data-kind=physics-target]").all_inner_texts()
+        await pg.evaluate("location.hash = '#rules'")
+        await pg.wait_for_selector("h1:has-text('Rules')")
+        for _ in range(8):
+            if await pg.evaluate("rl().step") == 6:
+                break
+            await pg.locator(".nav button", has_text="Next:").first.click()
+        await pg.get_by_role("group", name=f"Level of the line for {GAP}").get_by_role("button", name="Example: strict").click()
+        await type_limit(pg, 25)
+        out["note"] = await pg.locator("[data-kind=suggested-compare]").inner_text()
+        await pg.get_by_role("button", name="Next: open in Viewer").click()
+        await pg.wait_for_function("location.hash === '#viewer'", timeout=15000)
+        await pg.wait_for_function(READY, timeout=180000)
+        await asyncio.sleep(1.5)
+        out["facts"] = await pg.evaluate(FACTS)
+        await pg.evaluate("location.hash = '#results'")
+        await pg.wait_for_selector("[data-kind=physics-targets]")
+        out["rows"] = await pg.locator("[data-kind=physics-target]").all_inner_texts()
+        await pg.locator("[data-kind=physics-target] button", has_text="Open at frame").first.click()
+        await pg.wait_for_function("location.hash === '#viewer'")
+        out["opened"] = await pg.evaluate("Math.round(vw().frame)")
+        await b.close()
+        return out, logs
+    out, logs = run(go)
+    assert out["none"] and all("no limit set" in t and "fails" not in t for t in out["none"])                            # no limit: said so, nothing negative
+    f = out["facts"][1]                                                                                                    # the physics viewer is the second one
+    assert f["first"] is not None and out["rows"] and all(f"first past it at frame {f['first']}" in t and f"at frame {f['worst']}" in t for t in out["rows"][:1])
+    assert "fails past 25 cm" in out["rows"][0] and f"worst {f['value']:.3g} cm" in out["rows"][0]
+    assert out["opened"] == f["first"]
+    assert "(physics)" in out["note"] and "suggested limit 40 cm" in out["note"] and "first past it at frame" in out["note"] and "would fail" in out["note"]
+    assert not logs, logs[:3]

@@ -144,7 +144,7 @@ function physicsCard(tl) {
     line("Pelvis height of robot 1 at 0, 0.1 … 1.0 s (m): " + Object.values(f.robot1.pelvis_m_first_second).map(numNA).join(" ") + " · robot 2: " + Object.values(f.robot2.pelvis_m_first_second).map(numNA).join(" ")),
     sec("Interaction metric beside the fall time"),
     line("Hand gap, window mean (cm), robot measured at the " + gapPoint(g) + ": kinematic reference " +numNA(g.kinematic_reference_window_mean) + " · physics output " + numNA(g.physics_window_mean) + " · before the fall " + numNA(g.physics_window_mean_before_fall) + " · after the fall " + numNA(g.physics_window_mean_after_fall)),
-    g.mark ? h("p", { class: "small", style: "color:#b3261e;font-weight:600", text: g.mark }) : null,
+    g.mark ? h("p", { class: "small" + (fallIsMine(b) ? "" : " muted"), "data-kind": "fall-mark", style: fallIsMine(b) ? "color:#b3261e;font-weight:600" : "", text: g.mark }) : null,
     g.not_observed_mark ? h("p", { class: "small", style: "color:#b3261e;font-weight:600", text: g.not_observed_mark }) : null,
     sec("Tracking error against the reference (m, rad)"), tr.all_frames_after_a_fall ? line(tr.all_frames_after_a_fall) : null,
     h("table", { class: "small" }, row(["", "MPJPE", "local position", "global position", "global yaw", "joint angle RMS"], true), ...errRows(tr.all_frames, "all frames"), ...(tr.before_first_fall && !tr.before_first_fall.status ? errRows(tr.before_first_fall, "before the first fall") : [])),
@@ -247,7 +247,13 @@ function stepLinesDemo(ty, r, t, live) {
     const tabs = rlTagged(ty), probe = { ...doc, rules: [{ ...x, hard_limit: { value: sg.value, unit: sg.unit, source: sg.basis } }] };
     const out = { fail: [], pass: [] };
     tabs.forEach((t) => { const res = RulesCore.evaluate(probe, t); t.columns.forEach((col, i) => (res.rows[0].cells[i].status === "fails" ? out.fail : out.pass).push(candName(col))); });
-    return [out.fail.length ? "would fail " + out.fail.join(", ") : "", out.pass.length ? "would not fail " + out.pass.join(", ") : ""].filter(Boolean).join("; ");
+    // the physics runs of the clip too (their own hand-gap series), with the first frame past the suggested limit and the worst value
+    if (x.must_be === "at_most") tabs.forEach((t) => { const cv = t.curves; if (!cv || cv.metric !== x.metric) return;
+      Object.keys(cv.candidates).filter((k) => k.includes("_physics_")).forEach((k) => { const c = cv.candidates[k], fr = RulesCore.framesPastLimit(c, sg.value, "at_most"), name = ((DEMO.labels || {})[k] || candName(k)) + " (physics)";
+        if (!fr.length) return out.pass.push(name);
+        const w = worstInWindows(c);
+        out.fail.push(name + ", first past it at frame " + fr[0] + ", worst " + fmt(c.values[w]) + " " + sg.unit + " at frame " + w); }); });
+    return [out.fail.length ? "would fail " + out.fail.join("; ") : "", out.pass.length ? "would not fail " + out.pass.join(", ") : ""].filter(Boolean).join("; ");
   };
   const limitControls = (L, x) => {
     const sg = sugg(L), typed = h("input", { type: "number", step: "any", min: 0, "aria-label": "Your hard limit for " + L.metric, placeholder: L.unit, disabled: !x, title: x ? null : "choose a line first" });

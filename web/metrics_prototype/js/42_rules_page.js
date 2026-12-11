@@ -70,6 +70,9 @@ function fallMatches(f, b) {   // does this report's block already use the reade
   if (f.rule !== "custom") return true;
   return Number(f.pelvis) === sel.values.pelvis_z_m && Number(f.min) === sel.values.min_duration_s && (f.force === "" ? sel.values.torso_force_n === null : Number(f.force) === sel.values.torso_force_n);
 }
+// A fall is shown red only after the reader picked a fall rule and the report was made with it; until then it is neutral text (the default rule A is the tool's, not the reader's).
+const fallIsMine = (b) => !!(st.fall.chosen && b && fallMatches(st.fall, b));
+const fallsAreMine = () => { const bs = allPhysBlocks(); return !!(st.fall.chosen && bs.length && bs.every((b) => fallMatches(st.fall, b))); };
 function fallRuleCard(ty) {
   const f = st.fall, D = DATA.fall_defaults || { A: {}, C: {} }, b0 = allPhysBlocks()[0] || null, A = D.A, C = D.C;
   const label = { A: "Rule A (default): InteractionBench's, pelvis below " + A.pelvis_z_m + " m for " + A.min_duration_s + " s", C: "Rule C: the PDF's (3.4), height error above " + C.height_error_m + " m or rotation above " + C.rotation_error_rad + " rad", custom: "My own rule" };

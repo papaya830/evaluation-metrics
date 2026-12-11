@@ -124,14 +124,19 @@ function flagsOf(r) {
 // ---- negative feedback: only from a limit or a fall rule the READER set ------------------------------------------------------------------------------------------------
 // The reader's hard limit on a robot viewer's hand-gap curve and where the run went past it; null when the reader set none (nothing is then shown as a fail). The frames are
 // RulesCore.framesPastLimit's, the one rule the verdict, the banner, the markers, the red 3D line and the exports share. Window frames only; a value exactly at the limit is not past it.
+// the window frame with the largest value of a curve candidate (null when it has none)
+function worstInWindows(c) {
+  let worst = null;
+  for (const w of c.windows) for (let i = w[0]; i < Math.min(w[1], c.values.length); i++) if (worst === null || c.values[i] > c.values[worst]) worst = i;
+  return worst;
+}
 function limitFacts(tl) {
   const ty = tl.kind === "robot" && typeById(tl.type), run = ty && anyRun(tl), cv = run && run.t.curves, c = cv && cv.candidates[candKey(run)];
   if (!c || !Array.isArray(c.windows)) return null;
   const rule = linesDoc(ty).rules.find((x) => x.metric === cv.metric && x.must_be === "at_most" && x.hard_limit);
   if (!rule) return null;
   const frames = RulesCore.framesPastLimit(c, rule.hard_limit.value, rule.must_be);
-  let worst = null;
-  for (const w of c.windows) for (let i = w[0]; i < Math.min(w[1], c.values.length); i++) if (worst === null || c.values[i] > c.values[worst]) worst = i;
+  const worst = worstInWindows(c);
   return { rule, hl: rule.hard_limit, limit: rule.hard_limit.value, unit: rule.hard_limit.unit, frames, first: frames.length ? frames[0] : null, worst, worstValue: worst === null ? null : c.values[worst], fps: runWin(run).fps };
 }
 // the frames of every shown robot viewer past the reader's limit (the red ticks on the timeline)
