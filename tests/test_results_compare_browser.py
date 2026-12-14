@@ -194,3 +194,106 @@ def test_pd_vs_pd_one_physics_column_per_viewer_with_the_numbers_of_its_viewer_t
         want = "none" if t is None else f"{t:.3g}"
         assert fall[1 + k].startswith(want[:4]) or want == "none", (clip, fall, want)
         assert f"frame {b['fall']['first_fall_frame']}" in cards[k] and str(b["source"]["run_id"]) in cards[k]
+
+
+# ---- the PNG export -------------------------------------------------------------------------------------------------------------
+CAPTURE = """() => { window.__svgs = []; const real = XMLSerializer.prototype.serializeToString; XMLSerializer.prototype.serializeToString = function (n) { const s = real.call(this, n); if (n && n.nodeName === 'svg') window.__svgs.push(s); return s; }; }"""
+
+
+async def export_charts(pg, clip, runs, mutate=None):
+    """Open Results on `runs`, tick only "Charts (PNG)" in the Export panel, press Download: ({file name: bytes}, [the SVG text of every image drawn])."""
+    import io
+    import zipfile
+    await pg.goto(PAGE.split("#")[0] + "#results")
+    await pg.wait_for_selector("h1:has-text('Results')")
+    if mutate:
+        await pg.evaluate(mutate)
+    await pg.evaluate(SET, [clip, runs])
+    await pg.evaluate(CAPTURE)
+    await pg.get_by_role("button", name="Export", exact=True).click()
+    for name, want in (("Metrics summary (CSV)", False), ("Charts (PNG)", True), ("Physics results (CSV)", False)):
+        cb = pg.get_by_label(name)
+        if await cb.count() and await cb.is_enabled() and await cb.is_checked() != want:
+            await cb.click()
+    async with pg.expect_download() as d:
+        await pg.get_by_role("button", name="Download", exact=True).click()
+    data = Path(await (await d.value).path()).read_bytes()
+    files = {n: zipfile.ZipFile(io.BytesIO(data)).read(n) for n in zipfile.ZipFile(io.BytesIO(data)).namelist()}
+    return files, await pg.evaluate("window.__svgs")
+
+
+def chart_svgs(svgs):
+    return [s for s in svgs if "<text" in s and "font-size=\"13\"" in s]          # the finished images (title at 13 px), not the page's own serialisations
+
+
+@pytest.mark.parametrize("clip", ["377", "1137"])
+def test_export_with_a_slot_2_physics_viewer_draws_what_the_page_shows(clip):
+    async def go(pg):
+        return await export_charts(pg, clip, [["ib_gmr", "kinematic"], ["ib_gmr", "pd"], ["ib_omni", "kinematic"]])
+    files, svgs = run(go)
+    imgs = {n: s for n, s in zip(sorted(files), [s for s in chart_svgs(svgs)])}
+    assert len(files) == 6 and all(b[:8] == b"\x89PNG\r\n\x1a\n" for b in files.values())
+    svgs = chart_svgs(svgs)
+    assert len(svgs) == 6
+    for s in svgs:
+        assert 'stroke-dasharray="' in s and ">simulated<" in s                                           # dashed, lighter bar (or ring, for a value of 0) and its label
+        assert all(f">Viewer {k}<" in s for k in (1, 2, 3)) and all(c in s for c in COLORS[:3])           # the page's labels and viewer colours
+        assert 'Dashed, lighter bars marked "simulated"' in s or "Dashed, lighter bars marked" in s       # the legend (wrapped, so match its first words)
+        assert "simulated robot, value from the simulation" in s or "simulation&apos;s qpos" in s or "sim_qpos" in s
+        assert "first fall frame" in s and "window starts at frame" in s and "(after the fall)" in s or "(the fall is inside the window)" in s
+        assert "(simulated, sim_qpos)" in s                                                                 # the run line says which viewer is simulated
+    overlap = next(s for s in svgs if "Robot overlap" in s)
+    sole = next(s for s in svgs if "Sole below floor" in s)
+    others = [s for s in svgs if s is not overlap and s is not sole]
+    assert "Reading the simulated value:" in overlap and "do not collide" in overlap
+    assert "Reading the simulated value:" in sole and "soft" in sole
+    assert all("Reading the simulated value:" not in s for s in others)
+    assert len(imgs) == 6
+
+
+def test_export_says_no_value_and_why_where_the_simulated_run_has_none():
+    async def go(pg):
+        mutate = """() => { const c = physBlock({ clip: '377', method: 'ib_gmr', mode: 'pd' }).kinematic_on_sim.cells.contact_preservation; c.value = null; c.status = 'na'; c.reason = 'made-up reason for this test'; }"""
+        return await export_charts(pg, "377", [["ib_gmr", "kinematic"], ["ib_gmr", "pd"]], mutate)
+    files, svgs = run(go)
+    svgs = chart_svgs(svgs)
+    gone = next(s for s in svgs if "Contact preserved" in s)
+    assert ">no value<" in gone and "no value for this viewer: made-up reason for this test" in gone and ">simulated<" in gone
+    assert all(">no value<" not in s for s in svgs if s is not gone)
+
+
+def test_export_of_physics_viewers_only_has_the_charts_too():
+    async def go(pg):
+        return await export_charts(pg, "377", [["ib_gmr", "pd"], ["ib_omni", "pd"]])
+    files, svgs = run(go)
+    svgs = chart_svgs(svgs)
+    assert len(files) == 6 and len(svgs) == 6 and all(s.count(">simulated<") == 2 for s in svgs)
+    assert not [n for n in files if any(w in n for w in ("fall", "mpjpe", "tracking", "force"))]            # physics-only metrics are not charts
+
+
+@pytest.mark.parametrize("clip", ["377", "1137"])
+def test_export_of_kinematic_viewers_only_is_the_plain_chart_as_before(clip):
+    async def go(pg):
+        return await export_charts(pg, clip, [["ib_gmr", "kinematic"], ["ib_omni", "kinematic"]])
+    files, svgs = run(go)
+    svgs = chart_svgs(svgs)
+    assert len(files) == len(svgs) == 6
+    for s in svgs:
+        assert not any(w in s for w in ("simulated", "sim_qpos", "Dashed", "Reading the", "no value", 'stroke-dasharray="'))   # nothing of the simulated layout
+        assert 'viewBox="0 0 136 ' in s and "no policy" in s                                                  # the old layout: 24 + 2 bars x 56 wide, the run lines below
+
+
+@pytest.mark.skipif(not os.environ.get("IB_PREVIOUS_PAGE"), reason="needs IB_PREVIOUS_PAGE: a page built before the PNG change, with the same data")
+@pytest.mark.parametrize("clip", ["377", "1137"])
+def test_kinematic_only_pngs_are_byte_for_byte_those_of_the_previous_build(clip):
+    async def both(pg):
+        global PAGE
+        mine = await export_charts(pg, clip, [["ib_gmr", "kinematic"], ["ib_omni", "kinematic"]])
+        saved, PAGE = PAGE, os.environ["IB_PREVIOUS_PAGE"]
+        try:
+            before = await export_charts(pg, clip, [["ib_gmr", "kinematic"], ["ib_omni", "kinematic"]])
+        finally:
+            PAGE = saved
+        return mine[0], before[0]
+    mine, before = run(both)
+    assert mine.keys() == before.keys() and len(mine) == 6 and all(mine[n] == before[n] for n in mine)

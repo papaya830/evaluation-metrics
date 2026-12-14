@@ -2,12 +2,12 @@
 // Results tab: bar charts of the ticked metrics for the runs set up on the Viewer page, and the export (46_export_core.js builds the files).
 const EXPORT_ITEMS = [["summary", "Metrics summary (CSV)", "One row per metric, grouped like the metrics summary. Includes your pass/fail lines and met or not met."],
   ["flagged", "Flagged frames (CSV)", "The frame numbers and times where the hand gap is flagged. Other metrics have no per-frame values yet."],
-  ["charts", "Charts (PNG)", "One image per chart, as shown on this page."],
+  ["charts", "Charts (PNG)", "One image per chart, as shown on this page. A physics viewer's bars are drawn as on the page: dashed and marked simulated, with their notes."],
   ["full", "Full results (report.json)", "The report.json records of these runs, embedded in the page when it was built, for scripts."],
   ["files", "Scenario and rules files", "The settings these numbers were scored with, so someone can rerun them."]];
 // shown only on a page with physics runs (Brian's results): the physics viewers' own numbers, never written into the kinematic files
 const PHYSICS_ITEM = ["physics", "Physics results (CSV)", "One row per measurement of each physics viewer, with its run id, retargeter and controller. Values measured after a fall are marked; a value that is not available is empty, with the reason."];
-const KINEMATIC_ITEMS = ["summary", "flagged", "charts"];   // these need a kinematic viewer
+const KINEMATIC_ITEMS = ["summary", "flagged"];   // these need a kinematic viewer (the charts also take physics viewers: their simulated bars)
 
 function rs() {
   if (!st.rs) st.rs = { on: null, open: false, inc: { summary: true, flagged: false, charts: false, full: false, files: false, physics: true }, off: {}, layout: "table", msg: "" };
@@ -80,6 +80,10 @@ const SIM_READING = {
     + "In the runs checked (clips 377 and 1137, GMR PD) the feet are below the floor in most frames by a fraction of a millimetre, and this maximum is a single impact frame (at most three frames per robot go deeper than 1 cm). "
     + "A kinematic run has no contact model, so its value is not comparable."
 };
+const SIM_LEGEND = "Dashed, lighter bars marked \"simulated\" are measured on the simulated robot: the same metric functions run on the simulation's own joint angles (sim_qpos), over the whole clip or its window. They are not the kinematic reference's number for the same retargeter. Beside each one: the frames it covers, the first fall frame and the frame where the window starts. Fall time, tracking error and contact force are not charts; they are in Physics results.";
+// the charts of one group, in on-screen order: the rows of the ticked metrics of that group, one panel each (the page and the PNG export both call this)
+const panelsFor = (charts, cfirst, ty, all, rows, gid) => { const items = all.filter((x) => x.group === gid);
+  return resultPanels(charts, ty, rows.filter((row) => items.some((x) => rowsFor(x, cfirst.run.t).includes(row)))); };
 // one chart per ticked metric: a bar per robot viewer (in the viewer's colour), scaled from zero to the larger of the bars and your line. A physics viewer's bar is marked "sim".
 function resultPanels(robots, ty, rows) {
   return rows.map((row) => {
@@ -108,17 +112,42 @@ function saveBlob(name, data, type) {
   const a = h("a", { href: URL.createObjectURL(new Blob([data], { type })), download: name });
   document.body.append(a); a.click(); a.remove();
 }
+const wrapLines = (text, max) => { const out = []; let cur = ""; for (const w of String(text).split(" ")) { if ((cur + " " + w).trim().length > max && cur) { out.push(cur); cur = w; } else cur = (cur + " " + w).trim(); } if (cur) out.push(cur); return out; };
 function pngOf(p, runs) {   // an image of one chart: title above, the runs below, so the picture says where its numbers come from
+  if (p.bars.some((b) => b.sim)) return pngOfSimulated(p, runs);   // a chart with a simulated bar carries the page's legend and notes: it cannot be taken for a kinematic result
   const W = 24 + p.bars.length * 56, lines = runs.map((x) => "Viewer " + x.viewer + ": " + [x.source, x.type, "clip " + x.clip, x.method, x.mode, x.policy || "no policy"].join(" · "));
   const H = 34 + 122 + 14 * lines.length + 6, S = 2;
   const svg = sv("svg", { xmlns: SVGNS, width: W * S, height: H * S, viewBox: "0 0 " + W + " " + H },
     sv("rect", { width: W, height: H, fill: "#ffffff" }), sv("text", { x: 8, y: 18, "font-size": 13, "font-weight": 700, fill: "#1d1d1b", "font-family": "sans-serif", text: p.name + (p.unit ? " (" + p.unit + ")" : "") }),
     sv("svg", { x: 0, y: 26, width: W, height: 122, viewBox: "0 0 " + W + " 122" }, sv("style", { text: "line{stroke:#888;stroke-width:1} .thr{stroke:#1d1d1b;stroke-width:1.5;stroke-dasharray:4 3} text{font:10px sans-serif;fill:#1d1d1b} .na{fill:#666}" }), ...panelSvg(p).childNodes),
     ...lines.map((t, k) => sv("text", { x: 8, y: 160 + 14 * k + 10, "font-size": 9, fill: "#444", "font-family": "sans-serif", text: t })));
+  return svgToPng(svg, W, H, S, p.name);
+}
+// the same picture for a chart with simulated bars: wider, with the page's legend, one note per simulated viewer (frames, first fall, window start), "no value" slots with their reason,
+// the "Reading the simulated value" note where there is one, and the runs, the physics ones marked simulated. Colours and labels are the page's (Viewer 1, 2, 3).
+function pngOfSimulated(p, runs) {
+  const NW = 600, MAXC = 118, S = 2, chart = panelSvg(p), ch = Number(chart.getAttribute("viewBox").split(" ")[3]), cw = 24 + p.bars.length * 56, W = Math.max(NW, cw);
+  const rows = [];   // [{y-lines}]: text lines with an optional coloured head on the first line
+  const add = (text, o = {}) => wrapLines((o.head || "") + text, MAXC).forEach((t, k) => rows.push({ t, k, ...o, gap: k === 0 ? (o.gap || 0) : 0 }));
+  add(SIM_LEGEND, { bold: true });
+  panelNotes(p).forEach((n) => add(n.text, { head: n.head, color: n.color, gap: 4, mute: n.kind === "reason" }));
+  rows.push({ t: "", k: 0, gap: 6 });
+  runs.forEach((x) => add("Viewer " + x.viewer + ": " + [x.source, x.type, "clip " + x.clip, x.method, x.mode, x.policy || "no policy"].join(" · ") + (x.run_id ? " · run " + x.run_id + " (simulated, sim_qpos)" : ""), { mute: true }));
+  let y = 26 + ch + 12; const ys = rows.map((r) => (y += 11 + r.gap));
+  const H = y + 8;
+  const note = (r, i) => { const head = r.k === 0 && r.head ? r.head : "", base = { x: 8, y: ys[i], "font-size": 9, "font-family": "sans-serif", fill: r.mute ? "#444" : "#1d1d1b" };
+    return head && r.t.startsWith(head) ? sv("text", base, sv("tspan", { fill: r.color || "#1d1d1b", "font-weight": 700, text: head }), sv("tspan", { text: r.t.slice(head.length) })) : sv("text", { ...base, "font-weight": r.bold ? 700 : 400, text: r.t }); };
+  const svg = sv("svg", { xmlns: SVGNS, width: W * S, height: H * S, viewBox: "0 0 " + W + " " + H },
+    sv("rect", { width: W, height: H, fill: "#ffffff" }), sv("text", { x: 8, y: 18, "font-size": 13, "font-weight": 700, fill: "#1d1d1b", "font-family": "sans-serif", text: p.name + (p.unit ? " (" + p.unit + ")" : "") }),
+    sv("svg", { x: 0, y: 26, width: cw, height: ch, viewBox: "0 0 " + cw + " " + ch }, sv("style", { text: "line{stroke:#888;stroke-width:1} .thr{stroke:#1d1d1b;stroke-width:1.5;stroke-dasharray:4 3} text{font:10px sans-serif;fill:#1d1d1b} .na{fill:#666}" }), ...chart.childNodes),
+    ...rows.map(note));
+  return svgToPng(svg, W, H, S, p.name);
+}
+function svgToPng(svg, W, H, S, name) {
   return new Promise((ok, no) => {
     const img = new Image(), url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }));
     img.onload = () => { const c = document.createElement("canvas"); c.width = W * S; c.height = H * S; c.getContext("2d").drawImage(img, 0, 0); URL.revokeObjectURL(url); c.toBlob((b) => b.arrayBuffer().then((buf) => ok(new Uint8Array(buf))), "image/png"); };
-    img.onerror = () => no(new Error("could not draw " + p.name)); img.src = url;
+    img.onerror = () => no(new Error("could not draw " + name)); img.src = url;
   });
 }
 
@@ -154,13 +183,21 @@ function flaggedOf(em, m) {
   return em.kin.flatMap((x) => { const f = flagsOf({ ...v, from: x.i + 1, replay: "hand_gap" }), c = x.run && x.run.t.curves && x.run.t.curves.candidates[x.run.t.columns[x.run.col]], fps = x.run && runWin(x.run).fps;   // each run at its own frame rate
     return f.flags.map((fr) => ({ run: runMeta(x), metric: "Hand gap", frame: fr, time_s: (fr / fps).toFixed(3), value: c.values[fr], threshold_cm: f.lim && f.lim.cm, threshold_source: f.lim && f.lim.src })); });
 }
+// the charts of an export that includes physics viewers: the page's panels (kinematic bars, simulated bars, "no value" slots and notes) for the viewers ticked in the export
+function exportChartPanels(m, em) {
+  const charts = em.sel.map((x) => ({ ...x, run: x.phys ? physicsOf(x.tl) : x.run })), cfirst = charts.find((x) => x.run), ty = cfirst && typeById(cfirst.tl.type);
+  if (!ty) return [];
+  const all = CONFIG.bank.metrics.filter((q) => inScope(ty.doc, q)), rows = CONFIG.bank.metrics.filter((q) => m.on.includes(q.scope) && inScope(ty.doc, q)).flatMap((q) => rowsFor(q, cfirst.run.t));
+  return CONFIG.bank.groups.filter(([gid]) => gid !== "physical").flatMap(([gid]) => panelsFor(charts, cfirst, ty, all, rows, gid));
+}
 async function exportFiles(m) {
   const em = exportModel(m), inc = rs().inc, ty = m.ety, files = [];
   if (!em.sel.length) return { files, base: "interactionbench" };
   const first = runMeta(em.sel[0]), base = "interactionbench_" + first.type + "_" + first.clip;
   if (inc.summary && em.kin.length) files.push({ name: base + "_metrics_summary.csv", data: csvOf(em) });
   if (inc.flagged && em.kin.length) files.push({ name: base + "_flagged_frames.csv", data: flaggedCsv(em.runs, flaggedOf(em, m)) });
-  if (inc.charts && em.kin.length && m.ty) for (const p of resultPanels(em.kin, m.ty, em.s.groups.flatMap((g) => g.rows))) files.push({ name: base + "_chart_" + p.key + ".png", data: await pngOf(p, em.runs) });
+  if (inc.charts && !em.phys.length && em.kin.length && m.ty) for (const p of resultPanels(em.kin, m.ty, em.s.groups.flatMap((g) => g.rows))) files.push({ name: base + "_chart_" + p.key + ".png", data: await pngOf(p, em.runs) });   // kinematic viewers only: as always
+  if (inc.charts && em.phys.length) for (const p of exportChartPanels(m, em)) files.push({ name: base + "_chart_" + p.key + ".png", data: await pngOf(p, em.sel.map(runMeta)) });   // with physics viewers: what the page shows
   if (inc.physics && em.phys.length && DEMO && DEMO.physics) files.push({ name: base + "_physics_results.csv", data: physicsCsv(em.physRuns, em.physRows) });
   if (inc.full) {   // the records as they are; a record gains the NEW key passing_targets only when you set targets (no existing key changes)
     const doc = linesDoc(ty), withTargets = (rec) => {
@@ -315,7 +352,7 @@ function renderResults() {
   const rows = ty ? CONFIG.bank.metrics.filter((m) => on.includes(m.scope) && inScope(ty.doc, m)).flatMap((m) => rowsFor(m, cfirst.run.t)) : [];
   const m = { robots, ty, on, ex, ety };
   const group = ([gid, title]) => {
-    const items = all.filter((x) => x.group === gid), ps = resultPanels(charts, ty, rows.filter((row) => items.some((x) => rowsFor(x, cfirst.run.t).includes(row))));
+    const ps = panelsFor(charts, cfirst, ty, all, rows, gid);
     if (gid === "physical" && DEMO && DEMO.physics) return physicsResults();
     if (gid === "physical") return [h("h2", { text: title }), h("p", { class: "small muted", text: "Placeholder: no physics results exist yet, and the repo ties none to a run, so there is nothing to chart here." })];
     return ps.length ? [h("h2", { text: title }), h("div", { class: "cgrid" }, ps.map(panelNode))] : [];
@@ -331,7 +368,7 @@ function renderResults() {
     ety ? targetsCard(ety, robots) : null,
     ty ? h("div", { class: "rlayout" }, h("div", { class: "wcard" }, h("h3", { text: "Metrics" }), h("p", { class: "small muted", text: on.filter((s) => all.some((x) => x.scope === s)).length + " of " + all.length + " ticked" }),
       CONFIG.bank.groups.filter(([gid]) => gid !== "physical").flatMap(([gid, title]) => [h("p", { class: "glabel", text: title }), ...all.filter((x) => x.group === gid).map((x) => h("label", { class: "xo" },
-        h("input", { type: "checkbox", "aria-label": keyName(x.key), checked: on.includes(x.scope), onchange: (e) => set(x.scope, e.target.checked) }), " " + keyName(x.key)))])), h("div", { class: "wcard" }, charts.some((x) => x.phys) ? h("p", { class: "small", "data-kind": "sim-legend", text: "Dashed, lighter bars marked \"simulated\" are measured on the simulated robot: the same metric functions run on the simulation's own joint angles (sim_qpos), over the whole clip or its window. They are not the kinematic reference's number for the same retargeter. Beside each one: the frames it covers, the first fall frame and the frame where the window starts. Fall time, tracking error and contact force are not charts; they are in Physics results." }) : null, CONFIG.bank.groups.flatMap(group)))
+        h("input", { type: "checkbox", "aria-label": keyName(x.key), checked: on.includes(x.scope), onchange: (e) => set(x.scope, e.target.checked) }), " " + keyName(x.key)))])), h("div", { class: "wcard" }, charts.some((x) => x.phys) ? h("p", { class: "small", "data-kind": "sim-legend", text: SIM_LEGEND }) : null, CONFIG.bank.groups.flatMap(group)))
       : h("div", {}, h("p", { class: "small", text: "No kinematic robot viewer with results yet. Set one up on the Viewer page." }), ...(DEMO && DEMO.physics ? physicsResults() : [])),
     thresholdsCard(first && first.run && first.run.t, (ex.find((x) => x.phys) || {}).phys),
     h("div", { class: "nav" }, h("button", { onclick: () => { location.hash = "#viewer"; } }, "Back"), h("span")));
