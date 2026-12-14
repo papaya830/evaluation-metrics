@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import re
 import shutil
 import sys
 import time
@@ -103,6 +104,40 @@ def compact(phys: dict) -> dict:
     return p
 
 
+# Absolute machine paths in the embedded page data (a report's meta.source_file, a physics block's outcome_dir, the runs' provenance and environment records). Nothing on the page reads them;
+# they only say where the builder's folders were. A path is replaced by its last component (the file or folder name). Matched in the serialized text, so a path inside a JSON string
+# that holds JSON (backslash-escaped quotes) is found too.
+_PATH_END = r'"\\\s,;)\]}<>'
+PATH_RE = re.compile(r'(?<![\w./-])(?:/(?:home|Users|tmp|mnt|usr|opt|var|root|srv|media)/[^' + _PATH_END + r']*'
+                     r'|[A-Za-z]:(?:\\\\[^' + _PATH_END + r']+)+)')       # POSIX paths under the usual roots; Windows drive paths as JSON writes them (doubled backslashes)
+
+
+def scrub_paths(text: str) -> tuple:
+    """(text with every absolute machine path replaced by its last component, number of paths replaced)."""
+    n = 0
+
+    def last(m):
+        nonlocal n
+        n += 1
+        return next((x for x in reversed(re.split(r"/|\\\\", m.group(0))) if x), "path")
+    return PATH_RE.sub(last, text), n
+
+
+def scrub_page(out: Path) -> int:
+    """Strip machine paths from the page's embedded data (data.js, demo.js, config.js); refuse to finish if one is left. Returns how many were replaced."""
+    total = 0
+    for name in ("data.js", "demo.js", "config.js"):
+        f = out / name
+        text = f.read_text(encoding="utf-8")
+        new, n = scrub_paths(text)
+        if re.search(r"/(?:home|Users)/", new):
+            raise SystemExit(f"{f}: a machine path is left after stripping")
+        if n:
+            f.write_text(new, encoding="utf-8")
+        total += n
+    return total
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--manifest", required=True)
@@ -111,6 +146,7 @@ def main(argv=None) -> int:
     ap.add_argument("--viewer3d", required=True, help="folder made by tools/build_ib_viewer3d.py")
     ap.add_argument("--out", required=True)
     ap.add_argument("--compare-landing", action="store_true", help="open on the Results tab with Viewer 1 and Viewer 2 set to the first two retargeters' kinematic runs of the first clip (for a reader who compares)")
+    ap.add_argument("--strip-paths", action="store_true", help="replace every absolute machine path in data.js, demo.js and config.js by its last component (for a page that is handed to someone else)")
     a = ap.parse_args(argv)
     cfg = yaml.safe_load(BD.MANIFEST.read_text(encoding="utf-8"))
     man = M.load(a.manifest)
@@ -169,6 +205,8 @@ def main(argv=None) -> int:
             **({"landing": "results"} if a.compare_landing else {}),
             "physics": physics, "banner": human["banner"], "footer": f"Brian's results: kinematic reference and physics runs, {human['label']}"}
     BD.finish(out, demo)
+    if a.strip_paths:
+        print(f"stripped {scrub_page(out)} machine paths from the page data")
     print(f"wrote {out / 'index.html'}")
     return 0
 

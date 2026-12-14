@@ -70,6 +70,16 @@ function simFacts(x, key) {
 }
 const simText = (f) => (f.frames === null ? "" : f.frames + (f.scope === "in_window" ? " window frames" : " frames") + (f.total !== null && f.scope !== "in_window" && f.frames < f.total ? " of " + f.total : "") + " · ")
   + "first fall frame " + (f.ff === null ? "none" : f.ff) + " · window starts at frame " + (f.w === null || f.w === undefined ? "n/a" : f.w) + (f.after ? " (after the fall)" : f.ff !== null && f.w !== null && f.w !== undefined ? " (the fall is inside the window)" : "");
+// How to read a simulated value on the two charts whose simulated numbers differ most from the kinematic ones. Both were traced to their cause (clips 377 and 1137, GMR PD): they are real
+// measurements on the simulated robots, not drawing errors; the text says where they come from. Shown under the chart whenever a simulated bar is on it. Metric definitions are unchanged.
+const SIM_READING = {
+  sphere_inter_robot_penetration: "In these simulations the two robots do not collide with each other: the model's collision filter lets no geometry of one robot touch the other's, and no robot-robot contact is recorded. "
+    + "A robot that falls or moves into the other is not stopped, so the simulated robots can pass through each other. The number is the same sphere approximation as for the kinematic runs, applied to the simulated pose; "
+    + "the real collision shapes overlap too (clip 377: 8.8 cm, clip 1137: 10.6 cm). It can also come from the reference pose itself (clip 1137: the first frames, before any fall).",
+  foot_penetration_max_depth: "The simulator's floor contact is soft: feet sink into the floor a little under load. This is the simulator's own contact (its recorded contact points show the same depth), not a drawing error. "
+    + "In the runs checked (clips 377 and 1137, GMR PD) the feet are below the floor in most frames by a fraction of a millimetre, and this maximum is a single impact frame (at most three frames per robot go deeper than 1 cm). "
+    + "A kinematic run has no contact model, so its value is not comparable."
+};
 // one chart per ticked metric: a bar per robot viewer (in the viewer's colour), scaled from zero to the larger of the bars and your line. A physics viewer's bar is marked "sim".
 function resultPanels(robots, ty, rows) {
   return rows.map((row) => {
@@ -85,6 +95,7 @@ function resultPanels(robots, ty, rows) {
       p.bars.forEach((b) => { if (b.kind === "bar") b.frac = Math.abs(b.value) / vmax; });
       p.line = { value: rule.value.value, frac: Math.abs(rule.value.value) / vmax };
     }
+    p.simReading = p.bars.some((b) => b.sim) ? SIM_READING[row.key] || null : null;
     // the hand gap has two numbers for a simulated run (the kinematic chart's function, and the physics table's own path): equal in every run so far; shown side by side when they are not
     p.pathNotes = robots.filter((x) => x.phys && x.phys.kinematic_on_sim && x.phys.kinematic_on_sim.hand_gap_two_paths.key === row.key).map((x) => ({ i: x.i, t: x.phys.kinematic_on_sim.hand_gap_two_paths }))
       .filter((q) => q.t.difference_cm !== null && Math.abs(q.t.difference_cm) > 1e-6);

@@ -39,5 +39,6 @@ function panelNode(p) {
     [...reasons].map(([why, who]) => h("div", { class: "small muted", text: who.join(", ") + " " + why })),
     p.bars.filter((b) => b.sim && b.kind !== "phys").map((b) => h("div", { class: "small", "data-kind": "simulated" }, h("b", { style: "color:" + b.color, text: b.label }), " (" + b.run + "): simulated robot, value from the simulation's qpos (sim_qpos), not the kinematic reference of this retargeter · " + simTextOf(b.facts))),
     p.bars.filter((b) => b.kind === "phys").map((b) => h("div", { class: "small", "data-kind": "no-value-physics" }, h("b", { style: "color:" + b.color, text: b.label }), " (" + b.run + "): no value for this viewer: " + (b.reason || "no value on the simulated run") + " · " + simTextOf(b.facts))),
+    p.simReading ? h("div", { class: "small", "data-kind": "sim-reading-note" }, h("b", { text: "Reading the simulated value: " }), p.simReading) : null,
     (p.pathNotes || []).map((q) => h("div", { class: "small", "data-kind": "hand-gap-two-paths" }, "Viewer " + (q.i + 1) + " hand gap, two paths: " + fmt(q.t.run_clip_hand_gap_cm) + " cm by the kinematic chart's function (this bar), " + fmt(q.t.physics_block_window_mean_cm) + " cm by the physics table's own path; difference " + fmt(q.t.difference_cm) + " cm (both simulated)")));
 }

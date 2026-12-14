@@ -25,6 +25,7 @@ CHARTS = """() => [...document.querySelectorAll('.cpanel')].map((c) => ({ name: 
   bars: [...c.querySelectorAll('svg g')].map((g) => ({ label: [...g.querySelectorAll('text')].map((t) => t.textContent).find((t) => /^Viewer \\d/.test(t)), sim: [...g.querySelectorAll('text')].some((t) => t.textContent === 'simulated'), text: [...g.querySelectorAll('text')].map((t) => t.textContent),
     fill: (g.querySelector('rect,circle') || { getAttribute: () => ((g.querySelector('text.na').getAttribute('style') || '').match(/fill:(#\\w+)/) || [])[1] }).getAttribute('fill') })),
   notes: [...c.querySelectorAll('[data-kind=no-value-physics]')].map((n) => ({ text: n.textContent, color: n.querySelector('b').style.color })),
+  reading: [...c.querySelectorAll('[data-kind=sim-reading-note]')].map((n) => n.textContent),
   simNotes: [...c.querySelectorAll('[data-kind=simulated]')].map((n) => ({ text: n.textContent, color: n.querySelector('b').style.color })) }))"""
 # the Viewer tab's metrics summary: [{name, cells: [value text per viewer]}]
 SUMMARY = """() => { vw().panel = true; location.hash = '#viewer'; render();
@@ -125,6 +126,21 @@ def test_a_metric_the_simulated_run_has_no_value_for_says_no_value_and_why_and_o
     for name, c in by.items():
         if name != "Contact preserved":
             assert c["bars"][1]["text"][0] != "no value" and c["bars"][1]["sim"] and not c["notes"], name
+
+
+@pytest.mark.parametrize("clip", ["377", "1137"])
+def test_the_two_charts_with_a_traced_cause_say_how_to_read_the_simulated_value(clip):
+    async def go(pg):
+        both = await results(pg, clip, [["ib_gmr", "kinematic"], ["ib_gmr", "pd"]])
+        kin = await results(pg, clip, [["ib_gmr", "kinematic"], ["ib_omni", "kinematic"]])
+        return both, kin
+    both, kin = run(go)
+    with_note = {c["name"] for c in both if c["reading"]}
+    assert with_note == {"Robot overlap", "Sole below floor"}
+    by = {c["name"]: c["reading"][0] for c in both if c["reading"]}
+    assert "do not collide with each other" in by["Robot overlap"] and "pass through each other" in by["Robot overlap"]
+    assert "soft" in by["Sole below floor"] and "single impact frame" in by["Sole below floor"]
+    assert all(not c["reading"] for c in kin)                                                 # kinematic viewers carry no such note
 
 
 @pytest.mark.parametrize("clip", ["377", "1137"])
