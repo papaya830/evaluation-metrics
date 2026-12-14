@@ -187,7 +187,12 @@ def physics_clip(ref_clip: ClipData, run_dir, model_xml, cfg):
     model = fk.load_model(str(model_xml))
     names_base = tuple(cfg.emit_links) or fk.body_names(model)
     q = [out["sample_configuration"][sel, j] for j in (0, 1)]
-    pos = [fk.fk_links(model, qj, names_base, dict(cfg.body_aliases), dict(cfg.derived_links))[0] for qj in q]
+    fkd = [fk.fk_links(model, qj, names_base, dict(cfg.body_aliases), dict(cfg.derived_links)) for qj in q]
+    pos = [x[0] for x in fkd]
+    for k_, (_p, names_k) in enumerate(fkd):                 # the positions are labelled with the reference clip's link names: their order must be the same
+        if tuple(names_k) != tuple(ref_clip.link_names):
+            raise AdapterError(f"robot {k_ + 1}: the link order of the simulated clip ({list(names_k)[:4]}...) differs from the reference clip's ({list(ref_clip.link_names)[:4]}...); "
+                               "convert the reference again with the same robot config and model")
     sole = [fk.foot_sole_z(model, qj, cfg.foot_links) for qj in q] if cfg.foot_links else [None, None]
     tick = out["sample_ticks"][sel]
     rr = out["robot_robot_net_force"][tick]                                            # net force of the other robot on each robot, N
@@ -419,6 +424,57 @@ def contact_block(out, fall) -> dict:
     return res
 
 
+# ------------------------------------------------------------------------------------------------- kinematic metrics on the simulated robot
+SIM_SOURCE = "sim_qpos"
+def kinematic_on_sim(ref_obs, sim, fall, cfg, scn, ratio, n_total, settings: "TH.ThresholdSettings", hand_gap_physics_path, kin_result=None) -> dict:
+    """The kinematic metrics of the page's charts computed on the SIMULATED robot: `runner.run_clip` on the simulated clip (forward kinematics of the outcome's sampled
+    qpos, the same link names and order as the reference), with the reference's fixed height ratio, then the same summary table (`summary.build`) the kinematic runs go through.
+    Nothing is recomputed by a second formula: every value is the registry metric of the kinematic path. Each cell records its source ("sim_qpos") and the frames it covers
+    (whole-clip metrics: the observed frames; in-window metrics: the window frames among them). The first fall and the window start are recorded beside, never used to pick frames.
+    hand_gap_physics_path: the physics block's own window mean of the hand gap (interaction_block), kept for a side-by-side with run_clip's value."""
+    from . import summary as S
+    from .registry import load_registry
+    from .runner import run_clip
+    n = sim.n_frames
+    try:
+        res = run_clip(sim, scn, cfg, height_ratio=ratio, height_ratio_source="fixed: the kinematic reference's ratio (the simulated robot's own height is not estimated)",
+                       floor_height=settings.value("floor.height_m"), theta=settings.value("skating.theta_m_s"), contact_tolerance_cm=settings.value("contact.tolerance_cm"),
+                       f1_taus=tuple(settings.value("f1.taus_m")), near_ground_m=settings.value("skating.near_ground_m"), settings=settings, estimate_ratio_for_meta=False)
+    except (ValueError, ZeroDivisionError, IndexError) as e:   # e.g. a terminated run observed on only a few frames: a metric function needs more frames than there are
+        return {"source": SIM_SOURCE, "status": "not_available", "frames_observed": n, "frames_total": int(n_total), "cells": {},
+                "reason": f"the kinematic metric functions could not run on the {n} observed frames of the simulated clip ({type(e).__name__}: {e})"}
+    tab = S.build([{"clip_id": str(sim.clip_id), "variant": f"{sim.method}_physics", "keypoint_profile": cfg.keypoint_profile, "result": res}])[0]
+    reg = load_registry()
+    sim_wins = (res.get("scenario") or {}).get("windows") or []
+    wins = ((kin_result or {}).get("scenario") or {}).get("windows") or sim_wins    # the window of the kinematic report, which the whole page uses; the simulated run's own is compared below
+    w0 = wins[0] if wins else None
+    win_obs = 0 if w0 is None else max(0, min(w0[1], n) - w0[0])
+    cells = {}
+    for g in tab["groups"]:
+        for row in g["rows"]:
+            c = row["cells"][0]
+            scope = (reg.get(row["key"].split("#")[0]) or {}).get("scope", "whole_clip")
+            cells[row["key"]] = {"value": c["value"], "status": c["status"], "reason": c["reason"], "unit": row["unit"], "name": row["name"], "scope": scope,
+                                 "frames": win_obs if scope == "in_window" else n, "source": SIM_SOURCE, **({"degenerate": c["degenerate"]} if "degenerate" in c else {})}
+    gap_key = next((k for k in cells if k.startswith("hand_gap") and cells[k]["value"] is not None), None)
+    other = hand_gap_physics_path
+    return {"source": SIM_SOURCE,
+            "computed_by": "evalkit.runner.run_clip on the simulated clip: forward kinematics (MuJoCo) of the outcome's sampled configuration (qpos), the same functions and thresholds as the kinematic reference",
+            "frames_observed": n, "frames_total": int(n_total), "complete": bool(n == n_total),
+            "first_fall_frame": fall["first_fall_frame"], "first_fall_time_s": fall["first_fall_time_s"],
+            "window_matches_kinematic": [list(map(int, w)) for w in sim_wins] == [list(map(int, w)) for w in wins],
+            "window": None if w0 is None else [int(w0[0]), int(w0[1])], "window_start_frame": None if w0 is None else int(w0[0]), "window_frames_observed": int(win_obs),
+            "window_starts_after_first_fall": bool(w0 is not None and fall["first_fall_frame"] is not None and w0[0] >= fall["first_fall_frame"]),
+            "height_ratio": float(ratio), "height_ratio_source": res["meta"]["height_ratio_source"],
+            "frames_note": ("whole-clip values cover the observed frames; in-window values cover the window frames among them; a value is never taken from a frame chosen after "
+                            "the fall, nor are frames dropped because of a fall"),
+            "hand_gap_two_paths": {"key": gap_key, "run_clip_hand_gap_cm": None if gap_key is None else cells[gap_key]["value"], "physics_block_window_mean_cm": other,
+                                   "difference_cm": None if gap_key is None or other is None or cells[gap_key]["value"] is None else cells[gap_key]["value"] - other,
+                                   "paths": {"run_clip_hand_gap_cm": "the kinematic chart's function (metrics.interaction.hand_gap) on the simulated clip",
+                                             "physics_block_window_mean_cm": "interaction.hand_gap_cm.physics_window_mean (headline_gap_cm, the physics table's number)"}},
+            "cells": cells}
+
+
 # ------------------------------------------------------------------------------------------------------------------- block
 def physics_thresholds(settings: "TH.ThresholdSettings" = None) -> dict:
     """The thresholds of the physics numbers with their basis and origin: the fall rule in force and its numbers (rule A and C, rule B's force, and the reader's own
@@ -447,7 +503,8 @@ def physics_block(ref_clip, run_dir, model_xml, cfg, scn, kin_result, settings: 
                    "smplx_stand_in": ref_prov["smplx_stand_in"], "root_pinned": False},
         "fall": fall,
         "thresholds": physics_thresholds(settings),
-        "interaction": interaction_block(ref_obs, sim, fall, kin_result, scn, cfg, ratio, n_total=ref_clip.n_frames),
+        "interaction": (inter := interaction_block(ref_obs, sim, fall, kin_result, scn, cfg, ratio, n_total=ref_clip.n_frames)),
+        "kinematic_on_sim": kinematic_on_sim(ref_obs, sim, fall, cfg, scn, ratio, ref_clip.n_frames, settings, inter["hand_gap_cm"]["physics_window_mean"], kin_result),
         "tracking": tracking_block(ref_obs, sim, fall, cfg),
         "contact_force": contact_block(out, fall),
         "not_available": {k: {"status": "not_available", "reason": v} for k, v in NOT_AVAILABLE.items()},

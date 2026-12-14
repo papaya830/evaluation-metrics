@@ -183,7 +183,8 @@ FALL_RELATIVE = ("/fall/", "/interaction/first_fall_time_s", "/interaction/windo
                  "/interaction/hand_gap_cm/measured_after_a_fall", "/interaction/hand_gap_cm/physics_window_mean_before_fall", "/interaction/hand_gap_cm/physics_window_mean_after_fall",
                  "/tracking/all_frames_after_a_fall", "/tracking/before_first_fall", "/tracking/frames_after_first_fall", "/tracking/frames_before_first_fall",
                  "/contact_force/after_a_fall", "/contact_force/robot_robot/ticks_with_contact_after_fall", "/contact_force/robot1/floor_vertical_mean_before_fall_n", "/contact_force/robot1/floor_vertical_mean_after_fall_n",
-                 "/contact_force/robot2/floor_vertical_mean_before_fall_n", "/contact_force/robot2/floor_vertical_mean_after_fall_n", "/thresholds/")
+                 "/contact_force/robot2/floor_vertical_mean_before_fall_n", "/contact_force/robot2/floor_vertical_mean_after_fall_n", "/thresholds/",
+                 "/kinematic_on_sim/first_fall_frame", "/kinematic_on_sim/first_fall_time_s", "/kinematic_on_sim/window_starts_after_first_fall")   # beside-the-number facts; the values themselves are not here
 
 
 def walk(a, b, p=""):
@@ -209,7 +210,7 @@ def test_a_fall_rule_moves_only_what_depends_on_the_fall(tmp_path):
         outside = [q for q in changed if not q.startswith(FALL_RELATIVE)]
         assert outside == [], f"a fall rule changed a number that does not depend on the fall: {outside}"
         for key in ("/tracking/all_frames", "/interaction/hand_gap_cm/kinematic_reference_window_mean", "/interaction/hand_gap_cm/physics_window_mean", "/contact_force/robot_robot/ticks_with_contact", "/contact_force/robot_robot/contact_rows",
-                    "/contact_force/robot1/ticks_with_floor_contact", "/interaction/window_frames"):
+                    "/contact_force/robot1/ticks_with_floor_contact", "/interaction/window_frames", "/kinematic_on_sim/cells"):
             assert not any(q == key or q.startswith(key + "/") for q in changed), key                                # the whole-clip numbers did not move
 
 

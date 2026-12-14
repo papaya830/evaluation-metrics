@@ -55,27 +55,39 @@ function physicsRows(x) {
     r("Success on the physics output", "", null, "not available: " + it.success.physics.reason)];
 }
 
-// A physics viewer has no value for a kinematic chart. Its slot stays in the row, labelled in its colour, so the gap is said and not silent: [{i, tl}] -> bars in viewer order.
-const physicsViewers = () => shownTiles(vw()).map((tl, i) => ({ tl, i })).filter((x) => isPhysicsTile(x.tl));
-function withPhysicsSlots(p, robots, phys) {
-  if (!phys.length) return p;
-  const kin = new Map(robots.map((x, k) => [x.i, p.bars[k]])), slots = [...robots.map((x) => ({ i: x.i })), ...phys].sort((a, b) => a.i - b.i);
-  p.bars = slots.map((x) => kin.get(x.i) || { kind: "phys", cand: x.tl.method, color: CONFIG.viewer.colors[x.i], label: "Viewer " + (x.i + 1), run: tileRun(x.tl) || candName(x.tl.method) + " physics", selected: true,
-    title: "Viewer " + (x.i + 1) + ": no value for this viewer: physics run" });
-  return p;
+// The chart viewers: the kinematic robot viewers (their report's numbers) AND the physics viewers, whose numbers are the same kinematic metrics computed on the SIMULATED robot (the
+// report's physics_ib.kinematic_on_sim, source sim_qpos). Physics-only metrics (fall, tracking error, contact force) are not charts: they stay in the Physics results table.
+const chartRuns = () => shownTiles(vw()).map((tl, i) => ({ tl, i, run: runOf(tl) || physicsOf(tl), phys: isPhysicsTile(tl) ? physBlock(tl) : null })).filter((x) => x.tl.kind === "robot");
+// one physics viewer's value for one chart row, as the cell shape the kinematic table uses; the reason when it has none
+function simCell(x, key) {
+  const k = x.phys && x.phys.kinematic_on_sim, c = k && k.cells[key];
+  return c ? { status: c.status, value: c.value, reason: c.reason } : { status: "na", value: null, reason: k ? (k.reason || "the simulated run has no value for this metric") : "this build holds no metric computed on the simulated robot" };
 }
-// one chart per ticked metric: a bar per robot viewer (in the viewer's colour), scaled from zero to the larger of the bars and your line
+// where a simulated value sits in the run: the frames it covers, the first fall and the window start (so a window that begins after the fall is visible next to the number)
+function simFacts(x, key) {
+  const k = x.phys.kinematic_on_sim, c = k && k.cells[key], ff = x.phys.fall.first_fall_frame, w = k ? k.window_start_frame : null;
+  return { frames: c ? c.frames : null, scope: c ? c.scope : null, total: k ? k.frames_total : null, ff, w, after: ff !== null && w !== null && w !== undefined && w >= ff };
+}
+const simText = (f) => (f.frames === null ? "" : f.frames + (f.scope === "in_window" ? " window frames" : " frames") + (f.total !== null && f.scope !== "in_window" && f.frames < f.total ? " of " + f.total : "") + " · ")
+  + "first fall frame " + (f.ff === null ? "none" : f.ff) + " · window starts at frame " + (f.w === null || f.w === undefined ? "n/a" : f.w) + (f.after ? " (after the fall)" : f.ff !== null && f.w !== null && f.w !== undefined ? " (the fall is inside the window)" : "");
+// one chart per ticked metric: a bar per robot viewer (in the viewer's colour), scaled from zero to the larger of the bars and your line. A physics viewer's bar is marked "sim".
 function resultPanels(robots, ty, rows) {
   return rows.map((row) => {
-    const cells = robots.map((x) => { const mine = x.run && allRows(x.run.t).find((y) => y.r.key === row.key); return mine ? mine.r.cells[x.run.col] : { status: "na", value: null, reason: "no data for this run" }; });
+    const cells = robots.map((x) => { if (x.phys) return simCell(x, row.key); const mine = x.run && allRows(x.run.t).find((y) => y.r.key === row.key); return mine ? mine.r.cells[x.run.col] : { status: "na", value: null, reason: "no data for this run" }; });
     const p = panelOf({ columns: robots.map((x) => "v" + (x.i + 1)), header: { scenario: ty.id } }, { ...row, cells }, -1, {});
-    p.bars.forEach((b, k) => { b.color = CONFIG.viewer.colors[robots[k].i]; b.label = "Viewer " + (robots[k].i + 1); b.selected = true; });
+    p.bars.forEach((b, k) => { const x = robots[k]; b.color = CONFIG.viewer.colors[x.i]; b.label = "Viewer " + (x.i + 1); b.selected = true;
+      if (x.phys) { b.sim = true; b.run = tileRun(x.tl) || candName(x.tl.method) + " physics"; b.facts = simFacts(x, row.key);
+        if (b.kind === "bar" || b.kind === "dot") b.title = "Viewer " + (x.i + 1) + " (simulated): " + row.key + ": " + String(b.value) + " (" + simText(b.facts) + ")";
+        else { b.reason = cells[k].reason; b.kind = "phys"; b.title = "Viewer " + (x.i + 1) + ": no value for this viewer: " + b.reason; } } });
     const rule = linesDoc(ty).rules.find((x) => x.metric === row.key);
     if (rule) {   // the dashed line is your pass/fail line, in the metric's own unit
       const vmax = Math.max(Math.abs(rule.value.value), ...p.bars.filter((b) => b.kind === "bar").map((b) => Math.abs(b.value)));
       p.bars.forEach((b) => { if (b.kind === "bar") b.frac = Math.abs(b.value) / vmax; });
       p.line = { value: rule.value.value, frac: Math.abs(rule.value.value) / vmax };
     }
+    // the hand gap has two numbers for a simulated run (the kinematic chart's function, and the physics table's own path): equal in every run so far; shown side by side when they are not
+    p.pathNotes = robots.filter((x) => x.phys && x.phys.kinematic_on_sim && x.phys.kinematic_on_sim.hand_gap_two_paths.key === row.key).map((x) => ({ i: x.i, t: x.phys.kinematic_on_sim.hand_gap_two_paths }))
+      .filter((q) => q.t.difference_cm !== null && Math.abs(q.t.difference_cm) > 1e-6);
     return p;
   });
 }
@@ -285,14 +297,14 @@ function targetsCard(ty, robots) {
     phys.length ? physicsTargetsNode(phys) : null);
 }
 function renderResults() {
-  const r = rs(), robots = robotRuns(), first = robots.find((x) => x.run), ty = first && typeById(first.tl.type);
+  const r = rs(), robots = robotRuns(), first = robots.find((x) => x.run), charts = chartRuns(), cfirst = charts.find((x) => x.run), ty = cfirst && typeById(cfirst.tl.type);
   const ex = exportRuns(), firstPhys = ex.find((x) => x.phys), ety = ty || (firstPhys && typeById(firstPhys.tl.type)) || null;   // export works with physics viewers only
   const all = ty ? CONFIG.bank.metrics.filter((m) => inScope(ty.doc, m)) : [], on = r.on || (ty ? tickedFor(ty) : []);
   const set = (scope, v) => { r.on = v ? [...on, scope] : on.filter((x) => x !== scope); render(); };
-  const rows = ty ? CONFIG.bank.metrics.filter((m) => on.includes(m.scope) && inScope(ty.doc, m)).flatMap((m) => rowsFor(m, first.run.t)) : [];
+  const rows = ty ? CONFIG.bank.metrics.filter((m) => on.includes(m.scope) && inScope(ty.doc, m)).flatMap((m) => rowsFor(m, cfirst.run.t)) : [];
   const m = { robots, ty, on, ex, ety };
   const group = ([gid, title]) => {
-    const items = all.filter((x) => x.group === gid), ps = resultPanels(robots, ty, rows.filter((row) => items.some((x) => rowsFor(x, first.run.t).includes(row)))).map((p) => withPhysicsSlots(p, robots, physicsViewers()));
+    const items = all.filter((x) => x.group === gid), ps = resultPanels(charts, ty, rows.filter((row) => items.some((x) => rowsFor(x, cfirst.run.t).includes(row))));
     if (gid === "physical" && DEMO && DEMO.physics) return physicsResults();
     if (gid === "physical") return [h("h2", { text: title }), h("p", { class: "small muted", text: "Placeholder: no physics results exist yet, and the repo ties none to a run, so there is nothing to chart here." })];
     return ps.length ? [h("h2", { text: title }), h("div", { class: "cgrid" }, ps.map(panelNode))] : [];
@@ -308,7 +320,7 @@ function renderResults() {
     ety ? targetsCard(ety, robots) : null,
     ty ? h("div", { class: "rlayout" }, h("div", { class: "wcard" }, h("h3", { text: "Metrics" }), h("p", { class: "small muted", text: on.filter((s) => all.some((x) => x.scope === s)).length + " of " + all.length + " ticked" }),
       CONFIG.bank.groups.filter(([gid]) => gid !== "physical").flatMap(([gid, title]) => [h("p", { class: "glabel", text: title }), ...all.filter((x) => x.group === gid).map((x) => h("label", { class: "xo" },
-        h("input", { type: "checkbox", "aria-label": keyName(x.key), checked: on.includes(x.scope), onchange: (e) => set(x.scope, e.target.checked) }), " " + keyName(x.key)))])), h("div", { class: "wcard" }, CONFIG.bank.groups.flatMap(group)))
+        h("input", { type: "checkbox", "aria-label": keyName(x.key), checked: on.includes(x.scope), onchange: (e) => set(x.scope, e.target.checked) }), " " + keyName(x.key)))])), h("div", { class: "wcard" }, charts.some((x) => x.phys) ? h("p", { class: "small", "data-kind": "sim-legend", text: "Dashed, lighter bars marked \"simulated\" are measured on the simulated robot: the same metric functions run on the simulation's own joint angles (sim_qpos), over the whole clip or its window. They are not the kinematic reference's number for the same retargeter. Beside each one: the frames it covers, the first fall frame and the frame where the window starts. Fall time, tracking error and contact force are not charts; they are in Physics results." }) : null, CONFIG.bank.groups.flatMap(group)))
       : h("div", {}, h("p", { class: "small", text: "No kinematic robot viewer with results yet. Set one up on the Viewer page." }), ...(DEMO && DEMO.physics ? physicsResults() : [])),
     thresholdsCard(first && first.run && first.run.t, (ex.find((x) => x.phys) || {}).phys),
     h("div", { class: "nav" }, h("button", { onclick: () => { location.hash = "#viewer"; } }, "Back"), h("span")));

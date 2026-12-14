@@ -114,9 +114,11 @@ def run_clip(clip, scn, cfg, *, floor_height: float = 0.0, theta: float = DEFAUL
              contact_tolerance_cm: float = DEFAULT_CONTACT_TOLERANCE_CM, f1_taus=DEFAULT_F1_TAUS_M,
              sweep_taus=DEFAULT_SWEEP_TAUS_M, sweep_ks=DEFAULT_SWEEP_KS, height_ratio: float = None,
              height_ratio_source: str = None, source_file: str = None, threshold_origins: dict = None,
-             near_ground_m: float = NEAR_GROUND_M, settings: "TH.ThresholdSettings" = None) -> dict:
+             near_ground_m: float = NEAR_GROUND_M, settings: "TH.ThresholdSettings" = None, estimate_ratio_for_meta: bool = True) -> dict:
     """height_ratio: ONE fixed robot/human ratio for a whole comparison (so AWD scaling and the robot torso-box depth
-    do not differ between methods). If None it is estimated from this clip alone."""
+    do not differ between methods). If None it is estimated from this clip alone.
+    estimate_ratio_for_meta=False (with a height_ratio given): do not estimate this clip's own ratio at all; it is only recorded in meta, never used. A simulated robot that
+    lies on the floor has no meaningful height, so the physics path asks for this; no metric value depends on it."""
     T, names = clip.n_frames, clip.link_names
     h1, h2 = human_keypoints(clip.pos_h1), human_keypoints(clip.pos_h2)
     # Wrist keypoints without palm offset: used for AWD and the PDF wrist-to-wrist F1.
@@ -126,9 +128,12 @@ def run_clip(clip, scn, cfg, *, floor_height: float = 0.0, theta: float = DEFAUL
     r1 = robot_keypoints(clip.pos_r1, names, cfg.keypoints, cfg.hand_offset_m)
     r2 = robot_keypoints(clip.pos_r2, names, cfg.keypoints, cfg.hand_offset_m)
     feet = lambda kp: np.stack([kp["left_ankle"], kp["right_ankle"]], axis=1)
-    ratio_this_clip = _height_ratio(
-        np.mean([estimate_height(w["head"], feet(w)) for w in (w1, w2)]),
-        np.mean([estimate_height(h["head"], feet(h)) for h in (h1, h2)]))
+    if estimate_ratio_for_meta or height_ratio is None:
+        ratio_this_clip = _height_ratio(
+            np.mean([estimate_height(w["head"], feet(w)) for w in (w1, w2)]),
+            np.mean([estimate_height(h["head"], feet(h)) for h in (h1, h2)]))
+    else:
+        ratio_this_clip = None
     ratio = ratio_this_clip if height_ratio is None else float(height_ratio)
     ratio_source = height_ratio_source or ("estimated from this clip" if height_ratio is None else "fixed by the caller")
 

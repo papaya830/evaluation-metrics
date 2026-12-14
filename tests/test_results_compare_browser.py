@@ -3,8 +3,8 @@
     IB_COMPARE_PAGE=http://127.0.0.1:<port>/index.html [IB_CHROME=<Chrome program>] pytest tests/test_results_compare_browser.py
 
 The page must be built with --compare-landing (opens on Results, Viewer 1 = first retargeter kinematic, Viewer 2 = second retargeter kinematic).
-Checks: the landing; "Add viewer" is findable and has a tooltip; a physics viewer in slot 2 is not a silent gap (a "no value" slot in its colour and a note on every chart, bars for the kinematic
-viewers 1 and 3 in their own colours, and its numbers in the physics group under its Viewer label); GMR vs OmniRetarget kinematic, and PD vs PD, on clips 377 and 1137 give one bar (or one physics column)
+Checks: the landing; "Add viewer" is findable and has a tooltip; a physics viewer in slot 2 draws bars marked "simulated" (the metric functions run on its simulated qpos) with its frame count, first-fall frame and window start beside them; "no value" appears
+only where the simulated run has none, with the reason; kinematic viewers show no physics-only charts; physics-only numbers stay in the Physics results table; GMR vs OmniRetarget kinematic, and PD vs PD, on clips 377 and 1137 give one bar (or one physics column)
 per viewer with the numbers of the same run on the Viewer tab."""
 import asyncio
 import os
@@ -22,9 +22,10 @@ COLORS = ["#5B6168", "#D85A30", "#378ADD", "#8F6FD0"]
 SET = """([clip, runs]) => { const v = vw(), type = shown().find((t) => t.clip_id === clip).header.scenario;   // the clip's interaction type, as the Viewer's type menu would set it
   v.count = runs.length; runs.forEach(([m, mode], i) => { Object.assign(v.tiles[i], { kind: 'robot', type, clip, method: m, mode, editing: false }); }); render(); }"""
 CHARTS = """() => [...document.querySelectorAll('.cpanel')].map((c) => ({ name: c.querySelector('b').textContent,
-  bars: [...c.querySelectorAll('svg g')].map((g) => ({ label: g.querySelectorAll('text')[g.querySelectorAll('text').length - 1].textContent, text: [...g.querySelectorAll('text')].map((t) => t.textContent),
+  bars: [...c.querySelectorAll('svg g')].map((g) => ({ label: [...g.querySelectorAll('text')].map((t) => t.textContent).find((t) => /^Viewer \\d/.test(t)), sim: [...g.querySelectorAll('text')].some((t) => t.textContent === 'simulated'), text: [...g.querySelectorAll('text')].map((t) => t.textContent),
     fill: (g.querySelector('rect,circle') || { getAttribute: () => ((g.querySelector('text.na').getAttribute('style') || '').match(/fill:(#\\w+)/) || [])[1] }).getAttribute('fill') })),
-  notes: [...c.querySelectorAll('[data-kind=no-value-physics]')].map((n) => ({ text: n.textContent, color: n.querySelector('b').style.color })) }))"""
+  notes: [...c.querySelectorAll('[data-kind=no-value-physics]')].map((n) => ({ text: n.textContent, color: n.querySelector('b').style.color })),
+  simNotes: [...c.querySelectorAll('[data-kind=simulated]')].map((n) => ({ text: n.textContent, color: n.querySelector('b').style.color })) }))"""
 # the Viewer tab's metrics summary: [{name, cells: [value text per viewer]}]
 SUMMARY = """() => { vw().panel = true; location.hash = '#viewer'; render();
   return [...document.querySelectorAll('button.grid.row')].map((b) => ({ name: b.children[0].childNodes[0].textContent, cells: [...b.querySelectorAll('.mono')].map((m) => m.textContent) })); }"""
@@ -81,20 +82,65 @@ def test_add_viewer_is_a_labelled_button_with_a_tooltip_and_adds_a_viewer():
     assert state == [3, "robot", True]
 
 
+PHYS_ONLY = ("first fall", "fall time", "mpjpe", "tracking error", "contact force", "joint effort", "joint angle", "floor net force")
+
+
 @pytest.mark.parametrize("clip", ["377", "1137"])
-def test_physics_viewer_in_slot_2_is_said_not_silent(clip):
+def test_physics_viewer_in_slot_2_draws_simulated_bars_with_its_frames_fall_and_window(clip):
     async def go(pg):
         charts = await results(pg, clip, [["ib_gmr", "kinematic"], ["ib_gmr", "pd"], ["ib_gmr", "kinematic"]])
+        blk = await pg.evaluate("(() => { const b = physBlock(vw().tiles[1]); return { k: b.kinematic_on_sim, ff: b.fall.first_fall_frame }; })()")
         cols = await pg.evaluate("[...document.querySelectorAll('[data-kind=physics-column]')].map((x) => x.textContent)")
-        return charts, cols
-    charts, cols = run(go)
-    assert charts
+        legend = await pg.evaluate("(document.querySelector('[data-kind=sim-legend]') || {}).textContent")
+        return charts, blk, cols, legend
+    charts, blk, cols, legend = run(go)
+    k = blk["k"]
+    assert charts and "simulated" in legend and "sim_qpos" in legend
     for c in charts:
         assert [b["label"] for b in c["bars"]] == ["Viewer 1", "Viewer 2", "Viewer 3"], c["name"]
-        assert c["bars"][1]["text"][0] == "no value" and c["bars"][1]["fill"] == COLORS[1], c["name"]
-        assert c["bars"][0]["text"][0] == c["bars"][2]["text"][0] and c["bars"][0]["fill"] == COLORS[0] and c["bars"][2]["fill"] == COLORS[2], c["name"]   # same run twice: same number
-        assert len(c["notes"]) == 1 and "no value for this viewer: physics run" in c["notes"][0]["text"], c["name"]
-    assert len(cols) == 1 and "Viewer 2" in cols[0] and "physics PD" in cols[0]
+        assert [b["sim"] for b in c["bars"]] == [False, True, False], c["name"]                   # only the physics viewer's bar is marked simulated
+        assert c["bars"][1]["fill"] == COLORS[1] and c["bars"][0]["fill"] == COLORS[0] and c["bars"][2]["fill"] == COLORS[2]
+        assert c["bars"][0]["text"][0] == c["bars"][2]["text"][0] and c["bars"][1]["text"][0] != "no value", c["name"]
+        assert c["notes"] == [] and len(c["simNotes"]) == 1, c["name"]
+        note = c["simNotes"][0]["text"]
+        assert "simulated robot" in note and "sim_qpos" in note and f"first fall frame {blk['ff']}" in note and f"window starts at frame {k['window_start_frame']}" in note, note
+        assert c["simNotes"][0]["color"]
+    assert len(cols) == 1 and "Viewer 2" in cols[0] and "physics PD" in cols[0]                   # the physics-only numbers stay in their own table
+    gap = next(c for c in charts if c["name"] == {"377": "Hand gap", "1137": "Wrist gap to partner's body"}[clip])
+    want = {"377": ("35.1", "96.1"), "1137": ("14", "115")}[clip]                                   # window mean, cm: kinematic reference and the simulated run (3 digits as the page prints)
+    assert (gap["bars"][0]["text"][0], gap["bars"][1]["text"][0]) == want, gap["bars"]
+
+
+def test_a_metric_the_simulated_run_has_no_value_for_says_no_value_and_why_and_only_there():
+    async def go(pg):
+        await pg.goto(PAGE.split("#")[0] + "#results")
+        await pg.wait_for_selector("h1:has-text('Results')")
+        await pg.evaluate("""() => { const b = physBlock({ clip: '377', method: 'ib_gmr', mode: 'pd' }); const c = b.kinematic_on_sim.cells.contact_preservation;
+          c.value = null; c.status = 'na'; c.reason = 'made-up reason for this test'; }""")
+        return await results(pg, "377", [["ib_gmr", "kinematic"], ["ib_gmr", "pd"]])
+    charts = run(go)
+    by = {c["name"]: c for c in charts}
+    gone = by["Contact preserved"]
+    assert gone["bars"][1]["text"][0] == "no value" and len(gone["notes"]) == 1 and "made-up reason for this test" in gone["notes"][0]["text"] and "first fall frame" in gone["notes"][0]["text"]
+    for name, c in by.items():
+        if name != "Contact preserved":
+            assert c["bars"][1]["text"][0] != "no value" and c["bars"][1]["sim"] and not c["notes"], name
+
+
+@pytest.mark.parametrize("clip", ["377", "1137"])
+def test_kinematic_viewers_show_no_physics_only_charts_and_a_physics_viewer_adds_none(clip):
+    async def go(pg):
+        kin = await results(pg, clip, [["ib_gmr", "kinematic"], ["ib_omni", "kinematic"]])
+        both = await results(pg, clip, [["ib_gmr", "kinematic"], ["ib_gmr", "pd"]])
+        sim_in_kin = await pg.evaluate("0")
+        await results(pg, clip, [["ib_gmr", "kinematic"], ["ib_omni", "kinematic"]])
+        sim_in_kin = await pg.evaluate("document.querySelectorAll('[data-kind=simulated], [data-kind=sim-legend]').length")
+        return kin, both, sim_in_kin
+    kin, both, sim_in_kin = run(go)
+    names = lambda cs: [c["name"] for c in cs]  # noqa: E731
+    assert names(kin) == names(both) and kin
+    assert not [n for n in names(kin) + names(both) if any(w in n.lower() for w in PHYS_ONLY)]
+    assert all(not b["sim"] for c in kin for b in c["bars"]) and sim_in_kin == 0               # kinematic viewers carry no simulated mark
 
 
 @pytest.mark.parametrize("clip", ["377", "1137"])
@@ -124,7 +170,7 @@ def test_pd_vs_pd_one_physics_column_per_viewer_with_the_numbers_of_its_viewer_t
         card = await pg.evaluate("[...document.querySelectorAll('.wcard')].map((c) => c.innerText).filter((t) => /: his simulator/.test(t))")
         return charts, table, head, blocks, card
     charts, table, head, blocks, cards = run(go)
-    assert charts == []   # no kinematic chart: both viewers are physics runs; their numbers are the physics columns
+    assert charts and all([b["label"] for b in c["bars"]] == ["Viewer 1", "Viewer 2"] and all(b["sim"] for b in c["bars"]) for c in charts)   # both viewers are physics runs: simulated bars
     assert len(head) == 2 and "Viewer 1" in head[0] and "Viewer 2" in head[1] and "GMR" in head[0] and "OmniRetarget" in head[1]
     fall = next(r for r in table if r[0].startswith("First fall (either robot)"))
     for k, b in enumerate(blocks):
