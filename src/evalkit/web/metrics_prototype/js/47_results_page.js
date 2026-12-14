@@ -5,7 +5,7 @@ const EXPORT_ITEMS = [["summary", "Metrics summary (CSV)", "One row per metric, 
   ["charts", "Charts (PNG)", "One image per chart, as shown on this page. A physics viewer's bars are drawn as on the page: dashed and marked simulated, with their notes."],
   ["full", "Full results (report.json)", "The report.json records of these runs, embedded in the page when it was built, for scripts."],
   ["files", "Scenario and rules files", "The settings these numbers were scored with, so someone can rerun them."]];
-// shown only on a page with physics runs (Brian's results): the physics viewers' own numbers, never written into the kinematic files
+// shown only on a page with physics runs (InteractionBench results): the physics viewers' own numbers, never written into the kinematic files
 const PHYSICS_ITEM = ["physics", "Physics results (CSV)", "One row per measurement of each physics viewer, with its run id, retargeter and controller. Values measured after a fall are marked; a value that is not available is empty, with the reason."];
 const KINEMATIC_ITEMS = ["summary", "flagged"];   // these need a kinematic viewer (the charts also take physics viewers: their simulated bars)
 

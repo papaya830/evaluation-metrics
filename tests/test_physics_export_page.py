@@ -1,4 +1,4 @@
-"""The Results tab of a page with physics runs (Brian's build: demo.js with DEMO.physics): export works when only physics viewers are chosen, the physics
+"""The Results tab of a page with physics runs (the InteractionBench build: demo.js with DEMO.physics): export works when only physics viewers are chosen, the physics
 numbers go to their own file with the run and controller ids, and no kinematic value is written for a physics viewer. Same DOM stand-ins as the other
 page tests (test_apply.STUB2); the physics blocks are real ones, computed by evalkit.ib_physics from the made-up outcomes of test_ib_physics."""
 import csv
@@ -43,7 +43,7 @@ def blocks(tmp_path_factory):
 
 def demo(blocks, defaults):
     cfg = yaml.safe_load(BD.MANIFEST.read_text(encoding="utf-8"))
-    names = {"gmr": "Brian GMR, kinematic", "gmr_physics_pd": "Brian GMR, physics PD", "gmr_physics_yahmp": "Brian GMR, physics YAHMP"}
+    names = {"gmr": "GMR, kinematic", "gmr_physics_pd": "GMR, physics PD", "gmr_physics_yahmp": "GMR, physics YAHMP"}
     return {**{k: cfg[k] for k in ("source", "hold_frames", "success_cm", "lines", "not_in_demo")}, "clips": {"handshake": {"clip": "377", "report": "x"}},
             "frames": {}, "overlay": {},
             "viewer": {"methods": ["gmr", "omni"], "modes": ["kinematic", "pd", "yahmp"], "defaults": defaults, "count": len(defaults),
@@ -78,7 +78,7 @@ EXPORT = [{"hash": "#results"}, {"button": "Export"}, {"button": "Download"}]
 def test_only_physics_viewers_open_export_and_download_their_physics_results(tmp_path, page_report, blocks):
     res = run(tmp_path, page_report, demo(blocks, ["gmr:pd", "gmr:yahmp"]), EXPORT)
     s = [x["rootText"] for x in res["snaps"]]
-    assert "Physics results (Brian's simulator)" in s[0] and "Joint effort" in s[0] and "not available: the simulation declares effort_receipts: none" in s[0]
+    assert "Physics results (simulator)" in s[0] and "Joint effort" in s[0] and "not available: the simulation declares effort_receipts: none" in s[0]
     assert "What to include" in s[1] and "Physics results (CSV)" in s[1] and "Needs a kinematic viewer" in s[1]          # the export panel opens
     assert res["downloads"] == ["interactionbench_handshake_377_physics_results.csv"]                                      # no kinematic summary for physics viewers
     text = res["blobs"][-1]

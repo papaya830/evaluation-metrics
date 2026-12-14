@@ -20,7 +20,7 @@ const runOf = (tl) => {   // {t, col} when this viewer is a kinematic robot run 
   const t = tl.kind === "robot" && tl.mode === "kinematic" ? tileTable(tl) : null, col = t ? t.columns.indexOf(tl.method) : -1;
   return col < 0 ? null : { t, col };
 };
-// A physics viewer (Brian's simulator run, DEMO.physics[clip][method][controller]): the same table column and frames as the kinematic run, its own hand-gap candidate
+// A physics viewer (an InteractionBench simulator run, DEMO.physics[clip][method][controller]): the same table column and frames as the kinematic run, its own hand-gap candidate
 // "<method>_physics_<controller>" in the curves. The tile's mode is the controller's id; "kinematic" means no physics.
 const physBlock = (tl) => (DEMO && DEMO.physics && DEMO.physics[tl.clip] && DEMO.physics[tl.clip][tl.method] && DEMO.physics[tl.clip][tl.method][tl.mode]) || null;
 const physicsOf = (tl) => {
@@ -29,7 +29,7 @@ const physicsOf = (tl) => {
 };
 const anyRun = (tl) => runOf(tl) || physicsOf(tl);
 const candKey = (run) => run.t.columns[run.col] + (run.physics ? "_physics_" + run.mode : "");
-// the words for one run, read from the build's labels (names that came from the runs' saved metadata): "Brian GMR, physics PD"
+// the words for one run, read from the build's labels (names that came from the runs' saved metadata): "GMR, physics PD"
 const tileRun = (tl) => (DEMO && DEMO.labels ? DEMO.labels[tl.method + (tl.mode === "kinematic" ? "" : "_physics_" + tl.mode)] || null : null);
 // why a choice has no data (null when it has): Retargeting or Physics of a viewer on its clip
 const choiceWhy = (tl, method, mode) => { const c = DEMO && DEMO.choices && DEMO.choices[tl.clip] && DEMO.choices[tl.clip][method]; return c ? c[mode || "kinematic"] || null : null; };
@@ -374,7 +374,7 @@ function renderViewer() {
     h("div", { class: "fld" }, addViewerButton(() => {})),
     h("div", { class: "fld" }, h("span", { text: "How many viewers" }), h("div", { class: "btns", role: "group", "aria-label": "How many viewers" }, VIEWER_COUNTS.map((n) => h("button", { "aria-pressed": String(r.count === n), onclick: () => { r.count = n; if (r.from > n) r.from = 2; render(); } }, String(n))))),
     h("label", { class: "small" }, h("input", { type: "checkbox", checked: true, disabled: true, title: "one timeline drives every viewer for now" }), " Keep all viewers on the same frame")),
-    h("p", { class: "small muted", text: DEMO && DEMO.physics ? "Brian's results in his viewer (" + DEMO.viewer3d.label + "): his kinematic reference and his simulator runs. Choose Retargeting and Physics for a viewer with Edit; a choice without data is disabled and says why." : "Start each viewer by choosing its type. Methods: GMR and OmniRetarget for now. Modes: only kinematic replay has results. Policy names are examples: no policy list exists in the repo." }));
+    h("p", { class: "small muted", text: DEMO && DEMO.physics ? "InteractionBench results in the InteractionBench viewer (" + DEMO.viewer3d.label + "): the kinematic reference and the simulator runs. Choose Retargeting and Physics for a viewer with Edit; a choice without data is disabled and says why." : "Start each viewer by choosing its type. Methods: GMR and OmniRetarget for now. Modes: only kinematic replay has results. Policy names are examples: no policy list exists in the repo." }));
   const watch = h("div", { class: "wcard" }, h("h2", { text: "1 · Watch" }), h("div", { class: "vgrid" }, shownTiles(r).map((_, i) => tileView(r, i))), timeline(r, g, fl));
   const t = (shownTiles(r).map(runOf).find(Boolean) || {}).t;
   const out = h("div", {}, h("h1", { text: "Viewer" }), failBanner(r), ...fallBanners(r), limitNote(r), h("p", { class: "small muted", text: "Watch one or more runs side by side, then compare their metrics. Each viewer has its own source, type, clip, retargeting method, mode and policy." }),

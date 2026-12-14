@@ -41,10 +41,10 @@ function demoGap(x, f) {   // draw the gap of this pane's run at frame f
 // A pane is an iframe of the viewer build with ?replay=<name>; the page's frame counter stays in charge: demoFrames(f) sends every frame to it (window.ibViewer.seek)
 // and the viewer's own controls are hidden. The hand-gap line is drawn by the viewer itself (a neutral 3D line between the two wrists with its length in cm; the page
 // tells it which pair, which point and the reader's target through window.ibViewer.setMeasure), and the gap of the current frame is also written under the pane, from the
-// same series the charts use: the two are the same number. A physics pane (Brian's simulator run) says AFTER A FALL from the first fall on. If the viewer does not report ready within V3_WAIT_MS
+// same series the charts use: the two are the same number. A physics pane (an InteractionBench simulator run) says AFTER A FALL from the first fall on. If the viewer does not report ready within V3_WAIT_MS
 // (build missing, served from file://, no WebGL) the pane falls back to the rendered frames when there are some, else to a note.
 const V3_WAIT_MS = 15000;
-const v3Name = (tl) => {   // the replay of this viewer: V.replays[clip][method][mode] (Brian's build), or V.replays[clip][mode] with V.method (the single-run build)
+const v3Name = (tl) => {   // the replay of this viewer: V.replays[clip][method][mode] (the InteractionBench build), or V.replays[clip][mode] with V.method (the single-run build)
   const V = DEMO.viewer3d, r = V && tl.kind === "robot" && V.replays[tl.clip];
   const m = r && (r[tl.method] || (!V.method || tl.method === V.method ? r : null));
   return (m && m[tl.mode]) || null;
@@ -111,7 +111,7 @@ function v3Gap(x, f) {   // the hand-gap value of this frame, with the same flag
   x.gap.textContent = "Hand gap now: " + fmt(v) + " cm" + (hard ? " (past the hard limit)" : k === x.stats.worst ? " (worst frame)" : x.stats.flags.includes(k) ? " (flagged)" : "")
     + (x.fallFrame !== null && x.fallFrame !== undefined && k >= x.fallFrame ? " · AFTER A FALL" : "");
 }
-// The physics numbers of one of Brian's runs (DEMO.physics[clip][method][controller], from the report's physics_ib block): fall times, tracking error, contact force.
+// The physics numbers of one of the InteractionBench runs (DEMO.physics[clip][method][controller], from the report's physics_ib block): fall times, tracking error, contact force.
 // Values measured after the first fall are marked. One card per shown physics viewer (the same run once).
 const physTiles = (r) => { const seen = new Set(); return r.tiles.slice(0, r.count).filter((tl) => { const b = isPhysicsTile(tl) && physBlock(tl), k = b && tl.clip + "|" + tl.method + "|" + tl.mode; if (!b || seen.has(k)) return false; seen.add(k); return true; }); };
 function physicsCards(r) { return physTiles(r).map((tl) => physicsCard(tl)); }
@@ -135,7 +135,7 @@ function physicsCard(tl) {
   const fell = (k) => f[k].fell ? "fell at " + fmt(f[k].time_s) + " s" : "did not fall";
   const row = (cells, head) => h("tr", {}, cells.map((c) => h(head ? "th" : "td", { style: "text-align:right;padding:2px 8px", text: c })));
   const errRows = (blk, label) => ["robot1", "robot2"].map((k, i) => row([label + " · robot " + (i + 1), fmt(blk[k].mpjpe_m), fmt(blk[k].local_position_error_m), fmt(blk[k].global_position_error_m), fmt(blk[k].global_yaw_error_rad), fmt(blk[k].joint_angle_rms_rad)]));
-  return h("div", { class: "wcard" }, h("h2", { text: (tileRun(tl) || "Physics run") + ": his simulator" }),
+  return h("div", { class: "wcard" }, h("h2", { text: (tileRun(tl) || "Physics run") + ": simulator run" }),
     h("p", { class: "small", style: "color:#b3261e", text: humanOf(tl, DEMO.viewer3d && DEMO.viewer3d.label) }),
     line("Run " + s.run_id + " · " + s.status + " · retargeter " + s.retargeter + " · controller " + s.controller + " " + JSON.stringify(s.controller_settings) + " · " + s.ticks + " ticks of " + (s.timestep_ns / 1e6) + " ms · root not pinned · reference " + s.reference_sha256.slice(0, 12) + " · outcome " + s.database_sha256.slice(0, 12)),
     cov.note ? h("p", { class: "small", style: "color:#b3261e;font-weight:600", text: cov.note }) : null,
@@ -161,7 +161,7 @@ function physicsCard(tl) {
 const viewersOf = (tl) => shownTiles(vw()).map((x, i) => (isPhysicsTile(x) && x.clip === tl.clip && x.method === tl.method && x.mode === tl.mode ? i : -1)).filter((i) => i >= 0);
 function physicsResults() {
   const tiles = physTiles(vw());
-  const head = [h("h2", { text: "Physics results (Brian's simulator)" }), h("p", { class: "small", style: "color:#b3261e", text: (DEMO.viewer3d && DEMO.viewer3d.label) || "" })];
+  const head = [h("h2", { text: "Physics results (simulator)" }), h("p", { class: "small", style: "color:#b3261e", text: (DEMO.viewer3d && DEMO.viewer3d.label) || "" })];
   if (!tiles.length) return [...head, h("p", { class: "small muted", text: "No viewer shows a physics run. Choose Physics PD or YAHMP on a viewer (Edit) to see its results here." })];
   const B = tiles.map(physBlock), th = (t) => h("th", { style: "text-align:left;padding:2px 10px", text: t }), td = (t, bold) => h("td", { style: "padding:2px 10px" + (bold ? ";font-weight:600" : ""), text: t });
   const after = (b, v) => (b.fall.first_fall_time_s !== null && b.interaction.window_frames_after_first_fall > 0 && v !== null ? " (after the fall)" : "");
@@ -304,7 +304,7 @@ function stepLinesDemo(ty, r, t, live) {
   data.library.sources = [D.source];
   data.sources = data.sources.filter((s) => s.name === D.source);
   data.viewer = { methods: D.viewer.methods, modes: D.physics ? D.viewer.modes.map((id) => ({ id, name: (D.viewer.mode_names || {})[id] || id, available: true })) : data.viewer.modes.filter((m) => D.viewer.modes.includes(m.id)), policies: { none: data.viewer.policies.none, examples: [] } };
-  Object.assign(window.EM_CONFIG.theme.names, D.viewer.names || {}); Object.assign(window.EM_CONFIG.theme.colors, D.viewer.colors || {});   // labels and colours of runs that are not in the shipped config (Brian's runs)
+  Object.assign(window.EM_CONFIG.theme.names, D.viewer.names || {}); Object.assign(window.EM_CONFIG.theme.colors, D.viewer.colors || {});   // labels and colours of runs that are not in the shipped config (the InteractionBench runs)
   if (D.banner) {   // a banner that stays on every page
     const bar = document.createElement("div");
     bar.setAttribute("role", "note");

@@ -33,7 +33,7 @@ from . import build_metrics_page as B
 from . import export_gap_curves as G
 from . import ib_manifest as M
 
-HEAD = "Brian's results (InteractionBench). "
+HEAD = "InteractionBench results. "
 TOL_CM = 0.01
 KIN_COLORS = ["#D85A30", "#378ADD", "#6b7280"]
 PHYS_COLORS = ["#8F6FD0", "#1D9E75", "#B07C2A", "#C0508F"]
@@ -173,10 +173,10 @@ def main(argv=None) -> int:
     names, colors, choices = {}, {}, {}
     for k, method in enumerate(methods):
         R = M.display(rid_of[method])
-        names[method] = f"Brian {R}, kinematic"
+        names[method] = f"{R}, kinematic"
         colors[method] = KIN_COLORS[k % len(KIN_COLORS)]
         for j, ctl in enumerate(man["controllers"]):
-            names[f"{method}_physics_{ctl}"] = f"Brian {R}, physics {M.display(ctl)}"
+            names[f"{method}_physics_{ctl}"] = f"{R}, physics {M.display(ctl)}"
             colors[f"{method}_physics_{ctl}"] = PHYS_COLORS[(k * len(man["controllers"]) + j) % len(PHYS_COLORS)]
     have = {(r["clip"], r["method"]): r for r in man["runs"]}
     for clip in clips:
@@ -203,7 +203,7 @@ def main(argv=None) -> int:
             # caption / label: the page-wide wording; human: each run's own (web/demo_page.js prefers it for that run's viewer and card)
             "viewer3d": {"replays": v3["replays"], "runs": v3["runs"], "caption": human["label"], "label": human["label"], "human": human["runs"]},
             **({"landing": "results"} if a.compare_landing else {}),
-            "physics": physics, "banner": human["banner"], "footer": f"Brian's results: kinematic reference and physics runs, {human['label']}"}
+            "physics": physics, "banner": human["banner"], "footer": f"Retargeted clips and simulation outputs come from InteractionBench. Kinematic reference and physics runs, {human['label']}"}
     BD.finish(out, demo)
     if a.strip_paths:
         print(f"stripped {scrub_page(out)} machine paths from the page data")

@@ -4,7 +4,7 @@
 // CSV files start with one "# Viewer n: ..." line per run, so every file says where its numbers come from (read with a "#" comment option, e.g. pandas comment="#").
 const csvCell = (x) => { const s = x === null || x === undefined ? "" : String(x); return /[",\n#]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 const csvLine = (cells) => cells.map(csvCell).join(",") + "\n";
-// a physics run (Brian's simulator output) also records which run and controller its numbers come from
+// a physics run (an InteractionBench simulator output) also records which run and controller its numbers come from
 const RUN_IDS = [["run_id", "run_id"], ["retargeter", "retargeter"], ["controller", "controller"], ["status", "execution_status"]];
 const runLine = (r) => "# Viewer " + r.viewer + ": source=" + r.source + "; type=" + r.type + "; clip=" + r.clip + "; method=" + r.method + "; mode=" + r.mode + "; policy=" + (r.policy || "none")
   + RUN_IDS.filter(([k]) => r[k] !== undefined && r[k] !== null).map(([k, label]) => "; " + label + "=" + r[k]).join("") + "\n";

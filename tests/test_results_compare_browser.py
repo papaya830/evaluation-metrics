@@ -183,7 +183,7 @@ def test_pd_vs_pd_one_physics_column_per_viewer_with_the_numbers_of_its_viewer_t
         head = await pg.evaluate("[...document.querySelectorAll('[data-kind=physics-column]')].map((x) => x.textContent)")
         blocks = await pg.evaluate("[0, 1].map((i) => physBlock(vw().tiles[i]))")
         await pg.evaluate("location.hash = '#viewer'; render()")
-        card = await pg.evaluate("[...document.querySelectorAll('.wcard')].map((c) => c.innerText).filter((t) => /: his simulator/.test(t))")
+        card = await pg.evaluate("[...document.querySelectorAll('.wcard')].map((c) => c.innerText).filter((t) => /: simulator run/.test(t))")
         return charts, table, head, blocks, card
     charts, table, head, blocks, cards = run(go)
     assert charts and all([b["label"] for b in c["bars"]] == ["Viewer 1", "Viewer 2"] and all(b["sim"] for b in c["bars"]) for c in charts)   # both viewers are physics runs: simulated bars
@@ -200,7 +200,7 @@ def test_pd_vs_pd_one_physics_column_per_viewer_with_the_numbers_of_its_viewer_t
 CAPTURE = """() => { window.__svgs = []; const real = XMLSerializer.prototype.serializeToString; XMLSerializer.prototype.serializeToString = function (n) { const s = real.call(this, n); if (n && n.nodeName === 'svg') window.__svgs.push(s); return s; }; }"""
 
 
-async def export_charts(pg, clip, runs, mutate=None):
+async def export_charts(pg, clip, runs, mutate=None, items=("Charts (PNG)",)):
     """Open Results on `runs`, tick only "Charts (PNG)" in the Export panel, press Download: ({file name: bytes}, [the SVG text of every image drawn])."""
     import io
     import zipfile
@@ -211,14 +211,15 @@ async def export_charts(pg, clip, runs, mutate=None):
     await pg.evaluate(SET, [clip, runs])
     await pg.evaluate(CAPTURE)
     await pg.get_by_role("button", name="Export", exact=True).click()
-    for name, want in (("Metrics summary (CSV)", False), ("Charts (PNG)", True), ("Physics results (CSV)", False)):
+    for name in ("Metrics summary (CSV)", "Charts (PNG)", "Physics results (CSV)", "Full results (report.json)"):
         cb = pg.get_by_label(name)
+        want = name in items
         if await cb.count() and await cb.is_enabled() and await cb.is_checked() != want:
             await cb.click()
     async with pg.expect_download() as d:
         await pg.get_by_role("button", name="Download", exact=True).click()
     data = Path(await (await d.value).path()).read_bytes()
-    files = {n: zipfile.ZipFile(io.BytesIO(data)).read(n) for n in zipfile.ZipFile(io.BytesIO(data)).namelist()}
+    files = {n: zipfile.ZipFile(io.BytesIO(data)).read(n) for n in zipfile.ZipFile(io.BytesIO(data)).namelist()} if data[:2] == b"PK" else {"download": data}
     return files, await pg.evaluate("window.__svgs")
 
 
@@ -297,3 +298,25 @@ def test_kinematic_only_pngs_are_byte_for_byte_those_of_the_previous_build(clip)
         return mine[0], before[0]
     mine, before = run(both)
     assert mine.keys() == before.keys() and len(mine) == 6 and all(mine[n] == before[n] for n in mine)
+
+
+def test_exported_chart_images_name_no_person():
+    import re
+
+    async def go(pg):
+        return await export_charts(pg, "377", [["ib_gmr", "kinematic"], ["ib_gmr", "pd"], ["ib_omni", "kinematic"]])
+    files, svgs = run(go)
+    svgs = chart_svgs(svgs)
+    assert len(svgs) == 6 and not [s for s in svgs if re.search("brian", s, re.I)]
+    assert not [n for n in files if re.search("brian", n, re.I)]
+
+
+def test_exported_report_json_names_no_person():
+    import re
+
+    async def go(pg):
+        return await export_charts(pg, "377", [["ib_gmr", "kinematic"], ["ib_gmr", "pd"]], items=("Full results (report.json)",))
+    files, _ = run(go)
+    assert any(n.endswith("_report.json") for n in files) or list(files) == ["download"]
+    assert files and not [n for n, b in files.items() if re.search(rb"brian", b, re.I) or re.search("brian", n, re.I)]
+    assert any(b"basis_source" in b for b in files.values())                           # it is the full record, thresholds included

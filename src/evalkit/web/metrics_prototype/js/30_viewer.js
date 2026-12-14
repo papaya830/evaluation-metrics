@@ -9,7 +9,7 @@ function bands(head) {
   return s;
 }
 // ---- focus mode: the exported gap curves as an inline-SVG line chart -------------------------------------
-// The candidates the chart draws. Brian's build: the kinematic curve of the method of every shown viewer of this clip, and for every shown physics viewer its own
+// The candidates the chart draws. InteractionBench build: the kinematic curve of the method of every shown viewer of this clip, and for every shown physics viewer its own
 // physics curve ("<method>_physics_<controller>") with its first fall; everything else is left out, so a choice on the viewers changes the chart. Other builds: every method with a curve.
 const candLabels = (t) => {
   const cv = t.curves, cols = t.columns.filter((c) => cv.candidates[c]);

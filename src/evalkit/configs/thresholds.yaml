@@ -53,7 +53,7 @@ thresholds:
     name: Fall rule A, pelvis height
     unit: m
     basis: reported
-    source: "InteractionBench docs/scope.md (Brian Del Carpio): pelvis below 0.45 m for at least 0.2 s; he calls these 'diagnostic criteria chosen for this investigation'"
+    source: "InteractionBench docs/scope.md: pelvis below 0.45 m for at least 0.2 s; he calls these 'diagnostic criteria chosen for this investigation'"
     defined_in: "evalkit/ib_physics.py FALL_Z_M"
     changeable: "`<key>` in a thresholds config file (--thresholds); the Rules page exports one"
   fall.rule_a.min_duration_s:
@@ -61,7 +61,7 @@ thresholds:
     name: Fall rule A, time below the height
     unit: s
     basis: reported
-    source: "InteractionBench docs/scope.md (Brian Del Carpio), same sentence as the 0.45 m"
+    source: "InteractionBench docs/scope.md, same sentence as the 0.45 m"
     defined_in: "evalkit/ib_physics.py FALL_MIN_S"
     changeable: "`<key>` in a thresholds config file (--thresholds); the Rules page exports one"
   fall.rule_a.torso_force_n:
