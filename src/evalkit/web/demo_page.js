@@ -157,6 +157,8 @@ function physicsCard(tl) {
 }
 // The Results tab: the physics runs of the shown viewers side by side, the fall time first (beside every number), then the interaction metric, tracking error and contact force.
 // A value measured at or after the first fall carries the words "after the fall".
+// the viewers that show this physics run (the same run in two viewers is one column): their numbers, so a column says which viewer's it is
+const viewersOf = (tl) => shownTiles(vw()).map((x, i) => (isPhysicsTile(x) && x.clip === tl.clip && x.method === tl.method && x.mode === tl.mode ? i : -1)).filter((i) => i >= 0);
 function physicsResults() {
   const tiles = physTiles(vw());
   const head = [h("h2", { text: "Physics results (Brian's simulator)" }), h("p", { class: "small", style: "color:#b3261e", text: (DEMO.viewer3d && DEMO.viewer3d.label) || "" })];
@@ -167,7 +169,7 @@ function physicsResults() {
   const allFell = (b) => (b.tracking.frames_after_first_fall > 0 ? " (includes frames after the fall)" : "");
   const frames = (b) => { const s = b.source, c = s.coverage || {}; return (c.frames_observed === undefined ? s.kept_frames : c.frames_observed) + " of " + s.kept_frames + (c.note ? " — " + c.note : ""); };
   return [...head, h("div", { class: "wcard" }, h("table", { class: "small" },
-    h("tr", {}, h("th"), ...tiles.map((tl) => th(tileRun(tl) || tl.method + " " + tl.mode))),
+    h("tr", {}, h("th"), ...tiles.map((tl) => h("th", { style: "text-align:left;padding:2px 10px", "data-kind": "physics-column" }, ...viewersOf(tl).flatMap((i) => [h("span", { class: "dotc", style: "display:inline-block;background:" + CONFIG.viewer.colors[i] }), h("b", { style: "color:" + CONFIG.viewer.colors[i], text: " Viewer " + (i + 1) + " " })]), tileRun(tl) || tl.method + " " + tl.mode))),
     row("Run, status", (b) => b.source.run_id + ", " + b.source.status),
     h("tr", {}, th("Human motion"), ...tiles.map((tl) => td(humanOf(tl, DEMO.viewer3d && DEMO.viewer3d.label) || "not stated"))),
     row("Frames with physics data", frames),

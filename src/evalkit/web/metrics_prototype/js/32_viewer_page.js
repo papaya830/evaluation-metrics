@@ -11,7 +11,7 @@ function vw() {
     const t0 = (DEMO && st.type && shown().find((x) => x.header.scenario === baseOf(typeById(st.type)))) || shown()[0], cols = t0 ? t0.columns : [];
     const tile = (kind, o) => ({ kind, editing: false, src: DATA.library.sources[0], type: t0 ? t0.header.scenario : "", clip: t0 ? t0.clip_id : "", method: cols[0] || "", mode: "kinematic", policy: "", ...o });
     st.vw = { type: st.type, count: (DEMO && DEMO.viewer.count) || 3, panel: false, frame: 0, play: false, speed: 1, only: !DEMO, showGap: true, loop: false, replay: "hand_gap", from: 2,
-              tiles: DEMO ? [...DEMO.viewer.defaults.map((d) => (d === "human" ? tile("human") : tile("robot", { method: d.split(":")[0], mode: d.split(":")[1] || "kinematic" }))), tile(null)] : [tile("human"), tile("robot"), tile("robot", { method: cols[1] || cols[0] || "" }), tile(null)] };   // 1 human reference, 2 and 3 the two kinematic runs of the first clip
+              tiles: DEMO ? [...DEMO.viewer.defaults.map((d) => (d === "human" ? tile("human") : tile("robot", { method: d.split(":")[0], mode: d.split(":")[1] || "kinematic" }))), tile(null), tile(null)] : [tile("human"), tile("robot"), tile("robot", { method: cols[1] || cols[0] || "" }), tile(null)] };   // 1 human reference, 2 and 3 the two kinematic runs of the first clip
   }
   return st.vw;
 }
@@ -38,6 +38,21 @@ const methodLabel = (m) => (DEMO && DEMO.viewer.method_names ? DEMO.viewer.metho
 const methodOptions = () => DATA.viewer.methods;
 const tileSummary = (tl) => [tl.src, (typeById(tl.type) || { name: tl.type }).name, "clip " + tl.clip, ...(tl.kind === "robot" ? (tileRun(tl) ? [tileRun(tl)] : [candName(tl.method), modeName(tl.mode), policyName(tl.policy)]) : [])].join(" · ");
 const shownTiles = (r) => r.tiles.slice(0, r.count);
+// "Add viewer": the next free slot becomes a retargeted-robot viewer on the same clip as the first robot viewer, set to another retargeter's kinematic run and open for editing, so that
+// the choices are in front of the reader. Up to VIEWER_COUNTS' last number of viewers.
+const MAX_VIEWERS = VIEWER_COUNTS[VIEWER_COUNTS.length - 1];
+function addViewer() {
+  const r = vw();
+  if (r.count >= MAX_VIEWERS) return false;
+  const tl = r.tiles[r.count], prev = r.tiles.slice(0, r.count).reverse().find((x) => x.kind === "robot"), ms = methodOptions();
+  if (prev) Object.assign(tl, { src: prev.src, type: prev.type, clip: prev.clip, method: ms[(ms.indexOf(prev.method) + 1) % ms.length] || prev.method });
+  Object.assign(tl, { kind: "robot", mode: "kinematic", editing: true });
+  r.count++;
+  return true;
+}
+const addViewerButton = (after) => { const full = vw().count >= MAX_VIEWERS;
+  return h("button", { class: "primary", "data-kind": "add-viewer", disabled: full, onclick: () => { if (addViewer()) { after(); render(); } },
+    title: full ? "All " + MAX_VIEWERS + " viewers are in use." : "Add another viewer to compare runs side by side. Choose its retargeting and physics, then press Done. Up to " + MAX_VIEWERS + " viewers." }, "+ Add viewer"); };
 
 // A run's own frame count, rate and interaction window [from, to): runs of one clip can differ (clip 377: GMR 141 frames at 29.97 fps, window [68, 141);
 // OmniRetarget 142 frames at 30.0 fps, window [68, 142)), so flags and the worst frame use the run's own window, not the first viewer's.
@@ -356,6 +371,7 @@ function renderViewer() {
   const g = geometry(r), fl = flagsOf(r);
   ui = {};
   const setup = h("div", { class: "wcard" }, h("div", { class: "line" },
+    h("div", { class: "fld" }, addViewerButton(() => {})),
     h("div", { class: "fld" }, h("span", { text: "How many viewers" }), h("div", { class: "btns", role: "group", "aria-label": "How many viewers" }, VIEWER_COUNTS.map((n) => h("button", { "aria-pressed": String(r.count === n), onclick: () => { r.count = n; if (r.from > n) r.from = 2; render(); } }, String(n))))),
     h("label", { class: "small" }, h("input", { type: "checkbox", checked: true, disabled: true, title: "one timeline drives every viewer for now" }), " Keep all viewers on the same frame")),
     h("p", { class: "small muted", text: DEMO && DEMO.physics ? "Brian's results in his viewer (" + DEMO.viewer3d.label + "): his kinematic reference and his simulator runs. Choose Retargeting and Physics for a viewer with Edit; a choice without data is disabled and says why." : "Start each viewer by choosing its type. Methods: GMR and OmniRetarget for now. Modes: only kinematic replay has results. Policy names are examples: no policy list exists in the repo." }));

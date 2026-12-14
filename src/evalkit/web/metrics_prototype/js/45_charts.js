@@ -11,6 +11,8 @@ function panelSvg(p) {
                sv("text", { class: "lbl", x: cx, y: base - hgt - 4, "text-anchor": "middle", text: fmt(b.value) }));
     } else if (b.kind === "dot") {
       g.append(sv("circle", { cx, cy: base - 4, r: 4, fill: b.color || candColor(b.cand) }), sv("text", { class: "lbl", x: cx, y: base - 12, "text-anchor": "middle", text: "0" }));
+    } else if (b.kind === "phys") {   // a physics viewer in this slot: no kinematic value for this metric, said in the viewer's colour (never a silent gap)
+      g.append(sv("text", { class: "na", x: cx, y: base - 10, "text-anchor": "middle", style: "fill:" + b.color + ";font-weight:700", text: "no value" }));
     } else {
       g.append(sv("text", { class: "na", x: cx, y: base - 10, "text-anchor": "middle", text: b.kind === "ran" ? "ran" : "n/a" }));
     }
@@ -30,5 +32,6 @@ function panelNode(p) {
     p.better ? h("div", { class: "small muted", text: p.better }) : null,
     p.dupOf ? h("span", { class: "badge", text: "same as " + p.dupOf }) : null,
     p.degenerate ? h("span", { class: "badge", text: "near ceiling or nothing to find" }) : null,
-    [...reasons].map(([why, who]) => h("div", { class: "small muted", text: who.join(", ") + " " + why })));
+    [...reasons].map(([why, who]) => h("div", { class: "small muted", text: who.join(", ") + " " + why })),
+    p.bars.filter((b) => b.kind === "phys").map((b) => h("div", { class: "small", "data-kind": "no-value-physics" }, h("b", { style: "color:" + b.color, text: b.label }), " (" + b.run + "): no value for this viewer: physics run. Its numbers are under Physics results below.")));
 }

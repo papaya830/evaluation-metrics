@@ -55,6 +55,15 @@ function physicsRows(x) {
     r("Success on the physics output", "", null, "not available: " + it.success.physics.reason)];
 }
 
+// A physics viewer has no value for a kinematic chart. Its slot stays in the row, labelled in its colour, so the gap is said and not silent: [{i, tl}] -> bars in viewer order.
+const physicsViewers = () => shownTiles(vw()).map((tl, i) => ({ tl, i })).filter((x) => isPhysicsTile(x.tl));
+function withPhysicsSlots(p, robots, phys) {
+  if (!phys.length) return p;
+  const kin = new Map(robots.map((x, k) => [x.i, p.bars[k]])), slots = [...robots.map((x) => ({ i: x.i })), ...phys].sort((a, b) => a.i - b.i);
+  p.bars = slots.map((x) => kin.get(x.i) || { kind: "phys", cand: x.tl.method, color: CONFIG.viewer.colors[x.i], label: "Viewer " + (x.i + 1), run: tileRun(x.tl) || candName(x.tl.method) + " physics", selected: true,
+    title: "Viewer " + (x.i + 1) + ": no value for this viewer: physics run" });
+  return p;
+}
 // one chart per ticked metric: a bar per robot viewer (in the viewer's colour), scaled from zero to the larger of the bars and your line
 function resultPanels(robots, ty, rows) {
   return rows.map((row) => {
@@ -283,7 +292,7 @@ function renderResults() {
   const rows = ty ? CONFIG.bank.metrics.filter((m) => on.includes(m.scope) && inScope(ty.doc, m)).flatMap((m) => rowsFor(m, first.run.t)) : [];
   const m = { robots, ty, on, ex, ety };
   const group = ([gid, title]) => {
-    const items = all.filter((x) => x.group === gid), ps = resultPanels(robots, ty, rows.filter((row) => items.some((x) => rowsFor(x, first.run.t).includes(row))));
+    const items = all.filter((x) => x.group === gid), ps = resultPanels(robots, ty, rows.filter((row) => items.some((x) => rowsFor(x, first.run.t).includes(row)))).map((p) => withPhysicsSlots(p, robots, physicsViewers()));
     if (gid === "physical" && DEMO && DEMO.physics) return physicsResults();
     if (gid === "physical") return [h("h2", { text: title }), h("p", { class: "small muted", text: "Placeholder: no physics results exist yet, and the repo ties none to a run, so there is nothing to chart here." })];
     return ps.length ? [h("h2", { text: title }), h("div", { class: "cgrid" }, ps.map(panelNode))] : [];
@@ -292,13 +301,15 @@ function renderResults() {
     h("p", { class: "small muted", text: "Results show the metrics you tick as charts, grouped as in the metrics summary. The first group answers \"how accurate is the robot to the human mocap?\" The dashed line, when there is one, is your own pass/fail line." })),
     clipSwitch(), h("button", { "aria-expanded": String(r.open), onclick: () => { r.open = !r.open; r.msg = ""; render(); } }, "Export")),
     r.open ? (ety ? exportPanel(m) : h("p", { class: "small", role: "status", text: "Nothing to export: no viewer shows a run with results." })) : null,
-    h("h2", { text: "What each viewer is showing" }), h("div", { class: "vgrid" }, shownTiles(vw()).map((tl, i) => (tl.kind ? viewerCard(tl, i) : null)).filter(Boolean)),
+    h("div", { class: "thead" }, h("h2", { text: "What each viewer is showing" }), h("span", { style: "margin-left:auto" }, addViewerButton(() => { location.hash = "#viewer"; }))),
+    h("p", { class: "small muted", text: "To compare more runs, add a viewer, choose its run on the Viewer page, then come back here. Each viewer is one bar per chart, in its own colour." }),
+    h("div", { class: "vgrid" }, shownTiles(vw()).map((tl, i) => (tl.kind ? viewerCard(tl, i) : null)).filter(Boolean)),
     failBanner(vw(), (f) => { vw().frame = f; location.hash = "#viewer"; }), ...fallBanners(vw()), limitNote(vw()),
     ety ? targetsCard(ety, robots) : null,
-    thresholdsCard(first && first.run && first.run.t, (ex.find((x) => x.phys) || {}).phys),
     ty ? h("div", { class: "rlayout" }, h("div", { class: "wcard" }, h("h3", { text: "Metrics" }), h("p", { class: "small muted", text: on.filter((s) => all.some((x) => x.scope === s)).length + " of " + all.length + " ticked" }),
       CONFIG.bank.groups.filter(([gid]) => gid !== "physical").flatMap(([gid, title]) => [h("p", { class: "glabel", text: title }), ...all.filter((x) => x.group === gid).map((x) => h("label", { class: "xo" },
         h("input", { type: "checkbox", "aria-label": keyName(x.key), checked: on.includes(x.scope), onchange: (e) => set(x.scope, e.target.checked) }), " " + keyName(x.key)))])), h("div", { class: "wcard" }, CONFIG.bank.groups.flatMap(group)))
       : h("div", {}, h("p", { class: "small", text: "No kinematic robot viewer with results yet. Set one up on the Viewer page." }), ...(DEMO && DEMO.physics ? physicsResults() : [])),
+    thresholdsCard(first && first.run && first.run.t, (ex.find((x) => x.phys) || {}).phys),
     h("div", { class: "nav" }, h("button", { onclick: () => { location.hash = "#viewer"; } }, "Back"), h("span")));
 }

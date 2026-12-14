@@ -110,6 +110,7 @@ def main(argv=None) -> int:
     ap.add_argument("--robot-config", required=True)
     ap.add_argument("--viewer3d", required=True, help="folder made by tools/build_ib_viewer3d.py")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--compare-landing", action="store_true", help="open on the Results tab with Viewer 1 and Viewer 2 set to the first two retargeters' kinematic runs of the first clip (for a reader who compares)")
     a = ap.parse_args(argv)
     cfg = yaml.safe_load(BD.MANIFEST.read_text(encoding="utf-8"))
     man = M.load(a.manifest)
@@ -153,16 +154,19 @@ def main(argv=None) -> int:
                 choices.setdefault(clip, {})[method] = {"kinematic": None, **{c: (None if c in run["outcomes"] else f"no {M.display(c)} run of {R} for clip {clip}") for c in man["controllers"]}}
     first = next(m for m in methods if any(v is None for v in choices[clips[0]][m].values()))
     first_ctl = next(c for c in man["controllers"] if choices[clips[0]][first][c] is None)
+    kin = [m for m in methods if choices[clips[0]][m]["kinematic"] is None]
+    defaults = [f"{kin[0]}:kinematic", f"{kin[1]}:kinematic"] if a.compare_landing and len(kin) > 1 else [f"{first}:kinematic", f"{first}:{first_ctl}"]
     keep = {k: cfg["clips"][k] for k in cfg["clips"] if cfg["clips"][k]["clip"] in clips}
     human = human_provenance(man)
     demo = {**{k: cfg[k] for k in ("source", "hold_frames", "success_cm", "lines", "not_in_demo")}, "clips": keep, "frames": {}, "overlay": {},
-            "viewer": {"methods": methods, "modes": ["kinematic", *man["controllers"]], "defaults": [f"{first}:kinematic", f"{first}:{first_ctl}"], "count": 2,
+            "viewer": {"methods": methods, "modes": ["kinematic", *man["controllers"]], "defaults": defaults, "count": 2,
                        "method_label": "Retargeting", "mode_label": "Physics",
                        "method_names": {m: M.display(rid_of[m]) for m in methods}, "mode_names": {"kinematic": "None (kinematic)", **{c: M.display(c) for c in man["controllers"]}},
                        "names": names, "colors": colors, "chartLeft": 150},
             "choices": choices, "labels": names,
             # caption / label: the page-wide wording; human: each run's own (web/demo_page.js prefers it for that run's viewer and card)
             "viewer3d": {"replays": v3["replays"], "runs": v3["runs"], "caption": human["label"], "label": human["label"], "human": human["runs"]},
+            **({"landing": "results"} if a.compare_landing else {}),
             "physics": physics, "banner": human["banner"], "footer": f"Brian's results: kinematic reference and physics runs, {human['label']}"}
     BD.finish(out, demo)
     print(f"wrote {out / 'index.html'}")
