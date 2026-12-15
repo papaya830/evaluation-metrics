@@ -26,6 +26,8 @@ from evalkit.tools import ib_manifest as M  # noqa: E402
 
 
 def runs():
+    if not (IB_RUNS / "manifest.json").is_file():   # collection reads this for the parametrization: without IB_RUNS there are no runs (the module is skipped), never a SystemExit
+        return []
     man = M.load(IB_RUNS / "manifest.json")
     return [r for r in man["runs"] if r["retargeter"] == "gmr" and "pd" in r["outcomes"]]
 

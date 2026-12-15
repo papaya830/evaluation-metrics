@@ -37,9 +37,9 @@ jobs:
       - name: launcher check-only mode fails cleanly on missing inputs and writes nothing
         shell: bash
         run: |
-          python tools/ib_demo.py --help > /dev/null
+          python -m evalkit.tools.ib_demo --help > /dev/null
           set +e
-          python tools/ib_demo.py check --manifest "missing dir/manifest.json" --work "work dir" --ib-repo "no ib" --godot "no godot" --web-template "none.zip"
+          python -m evalkit.tools.ib_demo check --manifest "missing dir/manifest.json" --work "work dir" --ib-repo "no ib" --godot "no godot" --web-template "none.zip"
           rc=$?
           set -e
           test "$rc" -eq 1
