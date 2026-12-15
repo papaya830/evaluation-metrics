@@ -24,7 +24,7 @@ from .metrics.kinematic import (DEFAULT_CONTACT_TOLERANCE_CM, DEFAULT_THETA_M_S,
                                 foot_floor_penetration_variants, foot_sliding_holosoma_style,
                                 foot_skating, foot_skating_theta_sweep, inter_robot_penetration, jerk_vs_human,
                                 skating_peak)
-from .scenarios.scenario import (DEFAULT_SWEEP_KS, DEFAULT_SWEEP_TAUS_M, PairSpec, analyze_human,
+from .scenarios.scenario import (DEFAULT_SWEEP_KS, DEFAULT_SWEEP_TAUS_M, analyze_human,
                                  contact_link_pairs, evaluate_reach, evaluate_success, min_distance,
                                  pair_distance_series, window_sensitivity)
 from .scenarios.windows import PHASE_NAMES
