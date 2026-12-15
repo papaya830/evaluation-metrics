@@ -46,13 +46,13 @@ function stepApplies(ty, r, t, live) {
   const types = DATA.library.types.filter((x) => x.doc), clips = ty.clips.filter((c) => !r.source || c.source === r.source);
   const hit = clips.filter((c) => !r.clip || c.clip === r.clip);
   const count = h("p", { class: "small", text: hit.length ? "Applies to " + clipsText(hit.length) + ": " + hit.map((c) => c.clip + " (" + c.source + ")").join(", ") + "." : "Applies to no clips yet." });
-  const pick = (e) => { const v = e.target.value.trim().toLowerCase(), m = types.find((x) => x.name.toLowerCase() === v || x.id === v); if (m) { st.type = m.id; st.rl = null; } r.msg = m ? "" : "Pick a type from the list."; render(); };
-  return card(1, "Applies to", "Everything on the next steps belongs to an interaction type. Narrow it to one data source or one clip only if you need to.",
+  const pick = (e) => { const v = e.target.value.trim().toLowerCase(), m = types.find((x) => x.name.toLowerCase() === v || x.id === v); if (m) { st.type = m.id; st.rl = null; } r.msg = m ? "" : "Pick a task from the list."; render(); };
+  return card(1, "Applies to", "Everything on the next steps belongs to a task. Narrow it to one data source or one clip only if you need to.",
     h("div", { class: "line" },
       h("div", { class: "fld" }, h("label", { text: "Motion capture source" }), h("select", { "aria-label": "Motion capture source", onchange: (e) => { r.source = e.target.value; r.clip = ""; render(); } },
         h("option", { value: "" }, "Any source"), DATA.library.sources.map((s) => h("option", { value: s, selected: s === r.source }, s)))),
-      h("div", { class: "fld" }, h("label", { text: "Interaction type" }), DEMO ? h("select", { "aria-label": "Interaction type", onchange: (e) => { st.type = e.target.value; st.rl = null; render(); } }, types.map((x) => h("option", { value: x.id, selected: x.id === ty.id }, x.name)))
-        : h("input", { type: "text", list: "rl-types", value: ty.name, placeholder: "Search or choose", "aria-label": "Interaction type", onchange: pick }),
+      h("div", { class: "fld" }, h("label", { text: "Task" }), DEMO ? h("select", { "aria-label": "Task", onchange: (e) => { st.type = e.target.value; st.rl = null; render(); } }, types.map((x) => h("option", { value: x.id, selected: x.id === ty.id }, x.name)))
+        : h("input", { type: "text", list: "rl-types", value: ty.name, placeholder: "Search or choose", "aria-label": "Task", onchange: pick }),
         h("datalist", { id: "rl-types" }, types.map((x) => h("option", { value: x.name })))),
       h("div", { class: "fld" }, h("label", { text: "Clip" }), h("select", { "aria-label": "Clip", onchange: (e) => { r.clip = e.target.value; render(); } },
         h("option", { value: "" }, "All matching clips"), clips.map((c) => h("option", { value: c.clip, selected: c.clip === r.clip }, "Clip " + c.clip))))),
@@ -131,7 +131,7 @@ function stepWhen(ty, r, t, live) {
   const win = h("div", { class: "callout" }), cm = suggestCm(t);
   live.add(() => {
     const w = t && t.header.windows[0], same = t && t.trigger && ["tau_m", "k_frames", "margin_m"].every((k) => near(t.trigger[k], d.trigger[k]));
-    win.textContent = !t ? "No report is loaded for this type, so there is no human clip to find the window on."
+    win.textContent = !t ? "No report is loaded for this task, so there is no human clip to find the window on."
       : !w ? "No window was found on the human clip."
       : "Window found on the human clip: " + w.start_s.toFixed(2) + " to " + w.end_s.toFixed(2) + " s (" + w.frames + " frames)." + (w.cut_off_by_clip_end ? " It is cut off by the end of the clip." : "")
         + (same ? "" : " That is the window report.json found with its own settings; finding it again with yours needs a rerun, which is not connected yet.");
@@ -161,7 +161,7 @@ function stepWhen(ty, r, t, live) {
 function stepHolds(ty, r, t, live) {
   if (noContact(r)) return notApplicable(3, "How long it holds");
   const d = r.doc, s = d.success, fps = (t && t.header.fps) || CONFIG.fps, W = t ? t.header.windows.reduce((a, w) => a + w.frames, 0) : 0;
-  if (s.type === "none") return card(3, "How long it holds", "This type has no success task, and this page cannot add one yet.");
+  if (s.type === "none") return card(3, "How long it holds", "This task has no success task, and this page cannot add one yet.");
   // the scenario format keeps one success rule: a distance held for a number of frames in a row. Editing turns the type's rule into that one.
   const edit = (patch) => { const keep = { dist_m: s.dist_m, min_frames: s.min_frames }; for (const k of Object.keys(s)) delete s[k]; Object.assign(s, { type: "distance_duration", pairs: "any", agents: "any", ...keep, ...patch }); markUser(d, Object.keys(s).filter((k) => k !== "type").map((k) => "success." + k), ["success.max_std_m", "success.wrists", "success.std_of"]); };
   const secs = h("span", { class: "small muted" }), frames = h("span", { class: "small muted" });
@@ -174,5 +174,5 @@ function stepHolds(ty, r, t, live) {
       oninput: (e) => { const v = Number(e.target.value); if (Number.isInteger(v) && v >= 1) { edit({ min_frames: v }); live(); } } }), secs), thrChip(d, t, "success.min_frames", live),
     h("p", { class: "sq", text: "How close must the hands stay?" }),
     slider("Success distance", 1, 100, Math.round(s.dist_m * 100), (v) => v + " cm", (v) => { edit({ dist_m: v / 100 }); }, live), thrChip(d, t, "success.dist_m", live),
-    s.type === "distance_duration" ? null : h("p", { class: "small muted", text: "Changing these turns this type's success rule into a distance held for a number of frames, the rule this page writes." }));
+    s.type === "distance_duration" ? null : h("p", { class: "small muted", text: "Changing these turns this task's success rule into a distance held for a number of frames, the rule this page writes." }));
 }

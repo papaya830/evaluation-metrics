@@ -149,8 +149,8 @@ function renderDefine(t) {
   if (advanced.success) advRows.push("success rule in this report: " + Object.entries(advanced.success).map(([k, v]) => k + " " + v).join(", "));
   const questions = t.groups.filter((g) => g.group !== "success" && g.group !== "other").map((g) => ({ title: g.title.split(":")[0], qs: g.rows.filter((r) => r.cells.some((c) => c.status === "ok" || c.status === "ran")).map((r) => CONFIG.questions[r.key] || displayName(r)) })).filter((g) => g.qs.length);
   const left = h("div", { class: "panel" },
-    h("div", { class: "wcard" }, h("h3", { text: "Interaction type" }),
-      sel("type", CONFIG.types.map((x) => [x, x === hd.scenario ? x : x + " (not scored yet)", x !== hd.scenario]), hd.scenario, () => {}, "Interaction type")),
+    h("div", { class: "wcard" }, h("h3", { text: "Task" }),
+      sel("type", CONFIG.types.map((x) => [x, x === hd.scenario ? x : x + " (not scored yet)", x !== hd.scenario]), hd.scenario, () => {}, "Task")),
     h("div", { class: "wcard" }, h("h3", { text: "Body parts" }),
       fld("Person A part", sel("a", partOpts(ds.a), ds.a, (v) => { ds.a = v; refresh(); }, "Person A part")),
       fld("Person B part", sel("b", partOpts(ds.b), ds.same ? ds.a : ds.b, (v) => { ds.b = v; refresh(); }, "Person B part")),

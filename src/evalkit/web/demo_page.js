@@ -288,7 +288,7 @@ function stepLinesDemo(ty, r, t, live) {
   };
   return card(6, "Your pass/fail lines", "A pass/fail line turns a measured number into \"met\" or \"not met\". You decide which lines are on and how strict each one is. The tool never decides for you.",
     h("p", { class: "small muted" }, "Example values, not recommendations: strict, medium and lenient ship with the tool (configs/demo.yaml) with the basis ", st_chip("guess", "guess", "a starting value we picked; not checked against anything"), "; \"observed\" is measured on the human clip. The hard-limit choices are examples too."),
-    tab ? DEMO.lines[ty.id].map(row) : h("p", { class: "small muted", text: "No report for this type is loaded in the page, so a line cannot be checked yet." }),
+    tab ? DEMO.lines[ty.id].map(row) : h("p", { class: "small muted", text: "No report for this task is loaded in the page, so a line cannot be checked yet." }),
     r.errs && r.errs.length ? h("ul", { class: "errs", role: "alert" }, r.errs.map((e) => h("li", { text: e }))) : null,
     r.note ? h("p", { class: "small", role: "status", text: r.note }) : null,
     h("p", { class: "glabel", text: "Where a number comes from" }),

@@ -226,7 +226,7 @@ def test_define_success_tab_is_a_preview_with_no_hand_width_no_cm_tolerance_and_
     assert "Reference passes: pending" in txt and "Mismatched pair fails: pending" in txt and "guess = picked by us, no source" in txt
     assert "start line" not in txt and "end line" not in txt
     assert not re.search(r"\b(saved|written|wrote|created|exported)\b", txt, re.I)   # nothing claims a file was written
-    assert "interaction type" in txt.lower() and "(not scored yet)" in txt
+    assert "task" in txt.lower() and "(not scored yet)" in txt
 
 
 def test_share_rounding_is_up_and_the_share_steps_are_fixed():

@@ -49,7 +49,7 @@ function stepLines(ty, r, t, live) {
       h("li", {}, h("b", { text: "Pick a metric" }), " you chose in step 4, for example Hand gap."),
       h("li", {}, h("b", { text: "Say which direction is good." }), " \"At most\" keeps a metric small (for example hand gap, robot overlap, foot skating) and \"At least\" keeps it large (for example contact preserved). Which direction is good is your decision, not the tool's."),
       h("li", {}, h("b", { text: "Give a value" }), " in the metric's own units, such as 30 cm.")),
-      h("p", { class: "small muted", text: "Every robot run on a clip of this type is then marked met or not met for that line. A metric with no line is still measured and shown, just without a verdict." })),
+      h("p", { class: "small muted", text: "Every robot run on a clip of this task is then marked met or not met for that line. A metric with no line is still measured and shown, just without a verdict." })),
     h("p", { class: "glabel", text: "Your lines for " + ty.name }), lines.length ? lines : h("p", { class: "small muted", text: "None yet." }),
     h("p", { class: "glabel", text: "Add a line" }),
     tab ? h("div", { class: "line" },
@@ -61,7 +61,7 @@ function stepLines(ty, r, t, live) {
       h("div", { class: "fld" }, h("label", { text: "Hard limit (automatic fail), optional" }), h("input", { type: "number", step: "any", value: f.limit || "", placeholder: "no limit", "aria-label": "Hard limit", oninput: (e) => { f.limit = e.target.value; live(); } }),
         h("span", { class: "small muted", text: "Past this value the clip fails, whatever the rest looks like." })),
       h("button", { disabled: !choices.length, onclick: () => { if (addLine(ty, r, f)) { f.value = ""; f.limit = ""; } render(); } }, "Add line"))
-      : h("p", { class: "small muted", text: "No report for this type is loaded in the page, so a line cannot be checked yet." }),
+      : h("p", { class: "small muted", text: "No report for this task is loaded in the page, so a line cannot be checked yet." }),
     r.errs && r.errs.length ? h("ul", { class: "errs", role: "alert" }, r.errs.map((e) => h("li", { text: e }))) : null,
     limErr,
     h("div", {}, h("span", { class: "small muted", text: "Reads as" }), reads),
@@ -69,7 +69,7 @@ function stepLines(ty, r, t, live) {
     h("p", { class: "small muted", text: "Examples, not recommendations: values that ship with the tool so you can see how a line reads. Each shows its basis; \"Use\" copies it into your lines and you can change it." }),
     suggested.length ? suggested.map((x) => h("div", { class: "fld" }, h("span", { text: ruleSentence(tab, x) }), sourceTag(x.value.source),
       h("button", { onclick: () => { addLine(ty, r, { metric: x.metric, must_be: x.must_be, value: String(x.value.value), source: x.value.source }); render(); } }, "Use")))
-      : h("p", { class: "small muted", text: "None for this type." }),
+      : h("p", { class: "small muted", text: "None for this task." }),
     h("p", { class: "glabel", text: "Where a number comes from" }),
     [["guess", "A starting value we picked. Not checked against anything."], ["reported", "A value taken from a paper or dataset, with the source named."],
      ["observed", "Measured on the human mocap clips you have, for example the largest hand gap a person showed."], ["calibrated", "Tuned using clips you marked as good or bad."]]
@@ -79,7 +79,7 @@ function stepLines(ty, r, t, live) {
 // ---- right column: preview (easy to drop: delete this function and its one call), scenario file, export / import ---------------------------
 function previewCard(ty, r) {
   const t = rlTable(ty, r), tt = t && rlTagged(ty).find((x) => x.clip_id === t.clip_id), doc = linesDoc(ty);
-  if (!t) return h("div", { class: "wcard" }, h("h3", { text: "Preview" }), h("p", { class: "small muted", text: "No report for this type is loaded in the page, so there is nothing to check your lines against." }));
+  if (!t) return h("div", { class: "wcard" }, h("h3", { text: "Preview" }), h("p", { class: "small muted", text: "No report for this task is loaded in the page, so there is nothing to check your lines against." }));
   const style = colsStyle(t.columns.length), rows = ["awd", "contact_preservation"].map((k) => allRows(t).find((x) => x.r.key === k)).filter(Boolean);
   return h("div", { class: "wcard" }, h("h3", { text: "Preview on clip " + t.clip_id }),
     doc.rules.length ? rulesResultTable(tt, RulesCore.evaluate(doc, tt)) : h("p", { class: "small muted", text: "No lines yet." }), builtinBlock(t),
@@ -111,7 +111,7 @@ function fileCard(ty, r, live) {
   const preset = presetOf(ty);
   return h("div", { class: "wcard" }, h("h3", { text: "Scenario file this page writes" }), pre, errs,
     h("p", { class: "small muted", text: "Plus the metrics you chose and your pass/fail lines." }),
-    h("div", { class: "btns" }, exp, h("button", { disabled: !preset, title: preset ? null : "no preset for this type", onclick: () => { setLines(ty, r, preset, "Loaded the " + baseOf(ty) + " preset: " + CONFIG.presetNote + "."); render(); } }, "Load a preset")),
+    h("div", { class: "btns" }, exp, h("button", { disabled: !preset, title: preset ? null : "no preset for this task", onclick: () => { setLines(ty, r, preset, "Loaded the " + baseOf(ty) + " preset: " + CONFIG.presetNote + "."); render(); } }, "Load a preset")),
     h("div", { class: "fld" }, h("label", { text: "Import" }), imp),
     r.note ? h("p", { class: "small", role: "status", text: r.note }) : null);
 }

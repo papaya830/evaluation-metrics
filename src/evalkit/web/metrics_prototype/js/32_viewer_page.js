@@ -227,14 +227,15 @@ function tileView(r, i) {
   let body;
   if (!tl.kind) {
     body = h("div", { class: "vpick" }, h("p", { class: "sq", text: "What do you want to watch here?" }),
-      h("button", { onclick: () => { tl.kind = "human"; tl.editing = true; render(); } }, "Human mocap: the reference clip. Needs a source, interaction type and clip."),
+      h("button", { onclick: () => { tl.kind = "human"; tl.editing = true; render(); } }, "Human mocap: the reference clip. Needs a source, task and clip."),
       h("button", { onclick: () => { tl.kind = "robot"; tl.editing = true; render(); } }, "Retargeted robot: one method's result. Also needs a method, mode and policy."));
   } else if (tl.editing) {
     const clips = ty ? ty.clips.map((c) => [c.clip, "Clip " + c.clip]) : [];
+    if (clips.length === 1 && tl.clip !== clips[0][0]) tl.clip = clips[0][0];   // the one clip of the task, so hiding the dropdown never leaves the viewer without a clip
     body = h("div", {}, sel("Motion capture source", "src", DATA.library.sources.map((s) => [s, s])),
-      h("div", { class: "fld" }, h("label", { text: "Interaction type" }), h("select", { "aria-label": "Interaction type of viewer " + (i + 1), onchange: (e) => { tl.type = e.target.value; const c = typeById(tl.type).clips; tl.clip = c.length ? c[0].clip : ""; if (DEMO) r.tiles.forEach((x) => { x.type = tl.type; x.clip = tl.clip; }); render(); } },
+      h("div", { class: "fld" }, h("label", { text: "Task" }), h("select", { "aria-label": "Task of viewer " + (i + 1), onchange: (e) => { tl.type = e.target.value; const c = typeById(tl.type).clips; tl.clip = c.length ? c[0].clip : ""; if (DEMO) r.tiles.forEach((x) => { x.type = tl.type; x.clip = tl.clip; }); render(); } },
         types.map((x) => h("option", { value: x.id, selected: x.id === tl.type }, x.name)))),
-      sel("Clip", "clip", clips),
+      clips.length > 1 ? sel("Clip", "clip", clips) : null,   // a task with one clip (Handshake 377, Hug 1137) needs no Clip dropdown; tl.clip is set by the Task choice
       tl.kind === "robot" && DEMO && DEMO.choices ? [sel((DEMO.viewer.method_label || "Retargeting method"), "method", methodOptions().map((m) => [m, methodLabel(m), choiceWhy(tl, m, "kinematic")])),
         sel((DEMO.viewer.mode_label || "Mode"), "mode", DATA.viewer.modes.map((m) => [m.id, m.name, choiceWhy(tl, tl.method, m.id)]))]
       : tl.kind === "robot" ? [sel("Retargeting method", "method", methodOptions().map((m) => [m, methodLabel(m)])),

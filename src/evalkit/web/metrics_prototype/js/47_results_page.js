@@ -231,7 +231,7 @@ function exportPanel(m) {
   const box = (label, on, set, sub, off) => h("label", { class: "xo" }, h("input", { type: "checkbox", "aria-label": label, checked: on, disabled: !!off, onchange: (e) => { set(e.target.checked); render(); } }), h("span", {}, h("b", { text: label }), h("br"), h("span", { class: "small muted", text: sub })));
   return h("div", { class: "wcard xpanel", role: "dialog", "aria-label": "Export" },
     h("div", { class: "step" }, h("h2", { text: "Export" }), h("button", { onclick: () => { r.open = false; render(); } }, "Close")),
-    h("p", { class: "small muted", text: "Choose what to download for the runs on this page. Every file records each run's source, type, clip, method, mode and policy." }),
+    h("p", { class: "small muted", text: "Choose what to download for the runs on this page. Every file records each run's source, task, clip, method, mode and policy." }),
     h("p", { class: "glabel", text: "What to include" }), items.map(([k, label, sub]) => box(label, r.inc[k] && !offWhy(k), (v) => { r.inc[k] = v; }, offWhy(k) || sub, !!offWhy(k))),
     h("p", { class: "glabel", text: "Which runs" }), m.ex.map((x) => box("Viewer " + (x.i + 1), !r.off[x.i], (v) => { r.off[x.i] = !v; }, tileSummary(x.tl) + (x.phys ? " · run " + x.phys.source.run_id : ""))),
     box("Human mocap values, where available", false, () => {}, "None: the reports hold no per-metric human values.", true),

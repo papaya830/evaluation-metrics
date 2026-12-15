@@ -26,10 +26,10 @@ function renderSources() {
       h("div", { class: "fld" }, h("label", { text: "Frames per second" }), h("input", { type: "number", min: 1, step: "any", placeholder: "e.g. 30", "aria-label": "Frames per second" })),
       h("p", { class: "small", role: "note", text: "Nothing is saved: this form only shows what a source needs. The skeleton names are examples from the design." }))),
     h("div", { class: "panel" }, h("div", { class: "wcard" }, h("h3", { text: "Clips from this source" }), h("div", { class: "line" },
-      h("div", { class: "fld" }, h("label", { text: "Search clips" }), h("input", { type: "search", placeholder: "Clip number or interaction type", "aria-label": "Search clips", oninput: (e) => { s.q = e.target.value; fill(); } })),
-      h("div", { class: "fld" }, h("label", { text: "Filter by type" }), h("select", { "aria-label": "Filter by type", onchange: (e) => { s.type = e.target.value; fill(); } },
-        h("option", { value: "" }, "All types"), DATA.library.types.filter((t) => t.clips.length).map((t) => h("option", { value: t.id, selected: t.id === s.type }, t.name))))),
-      h("table", { class: "own" }, h("thead", {}, h("tr", {}, h("th", { text: "Clip" }), h("th", { text: "Interaction type" }))), body),
+      h("div", { class: "fld" }, h("label", { text: "Search clips" }), h("input", { type: "search", placeholder: "Clip number or task", "aria-label": "Search clips", oninput: (e) => { s.q = e.target.value; fill(); } })),
+      h("div", { class: "fld" }, h("label", { text: "Filter by task" }), h("select", { "aria-label": "Filter by task", onchange: (e) => { s.type = e.target.value; fill(); } },
+        h("option", { value: "" }, "All tasks"), DATA.library.types.filter((t) => t.clips.length).map((t) => h("option", { value: t.id, selected: t.id === s.type }, t.name))))),
+      h("table", { class: "own" }, h("thead", {}, h("tr", {}, h("th", { text: "Clip" }), h("th", { text: "Task" }))), body),
       h("div", { class: "btns" }, h("button", { disabled: true, title: "to do: design later" }, "Add your own clip"), st_chip("todo", "to do: design later")),
       h("p", { class: "small muted", text: "Showing the clips that already belong to " + s.source + ". Use the search to find one." }))));
 }

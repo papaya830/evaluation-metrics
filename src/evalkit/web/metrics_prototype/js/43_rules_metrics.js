@@ -11,7 +11,7 @@ function stepMetrics(ty, r, t, live) {
     return b;
   };
   const own = r.own.filter((m) => m.maps_to === "own").map((m) => h("button", { class: "mpill pick", "aria-pressed": String(m.on !== false), onclick: (e) => { m.on = m.on === false; e.currentTarget.setAttribute("aria-pressed", String(m.on)); } }, m.label || m.name));
-  return card(4, "Which metrics to measure", "This is the metric bank for the type chosen in step 1. Tap to choose.",
+  return card(4, "Which metrics to measure", "This is the metric bank for the task chosen in step 1. Tap to choose.",
     CONFIG.bank.groups.flatMap(([gid, title]) => {
       const items = CONFIG.bank.metrics.filter((m) => m.group === gid && inScope(r.base, m));
       return gid === "physical" ? [h("p", { class: "glabel", text: title }), h("div", {}, CONFIG.bank.physics.map((x) => h("button", { class: "mpill pick", disabled: true, title: "needs physics runs, which do not exist yet" }, x)))]

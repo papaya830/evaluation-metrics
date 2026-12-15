@@ -10,7 +10,7 @@ TO_LINES = [{"hash": "#rules"}, *[{"button": "Next: " + n} for n in ("When it ha
 def test_viewer_type_choice_done_change_type_and_count(tmp_path, page_report):
     acts = [{"hash": "#viewer"}, {"button": "Edit"}, {"button": "Change type"}, {"button": "2"}, {"button": "4"}]
     s = [x["rootText"] for x in _page_run(tmp_path, page_report, {"actions": acts})["snaps"]]
-    assert "Motion capture source" in s[1] and "Interaction type" in s[1] and "Retargeting method" not in s[1]      # a human viewer needs source, type and clip only
+    assert "Motion capture source" in s[1] and "Task" in s[1] and "Retargeting method" not in s[1]      # a human viewer needs source, type and clip only
     assert "What do you want to watch here?" in s[2]                                                                # Change type empties the viewer
     assert "Viewer 3" not in s[3] and "Viewer 2" in s[3] and "Viewer 4" in s[4]                                     # 2 viewers drop viewers 3 and 4; 4 brings back an empty fourth
 

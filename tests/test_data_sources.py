@@ -20,7 +20,7 @@ def test_the_repo_lists_interhuman_with_its_frame_rate_and_refuses_a_bad_entry(t
 @needs_node
 def test_sources_view_lists_clips_filters_them_and_says_other_saves_nothing(tmp_path, page_report):
     acts = [{"button": "Data sources"}, {"input": "Search clips", "value": "hug"}, {"input": "Search clips", "value": "377"}, {"input": "Search clips", "value": "zzz"},
-            {"input": "Search clips", "value": ""}, {"change": "Filter by type", "target": {"value": "dance"}}, {"change": "Motion capture source", "target": {"value": "Other"}}]
+            {"input": "Search clips", "value": ""}, {"change": "Filter by task", "target": {"value": "dance"}}, {"change": "Motion capture source", "target": {"value": "Other"}}]
     s = [x["rootText"] for x in _page_run(tmp_path, page_report, {"actions": acts})["snaps"]]
     first = s[0]
     for w in ("Data sources", "Motion capture source", "Filled in for InterHuman", "22-joint body · 29.97 frames per second", "Read-only", "If you choose \"Other\"", "What is this source?",

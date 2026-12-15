@@ -23,4 +23,4 @@ lines:
     - {metric: hand_gap_wrist_min4_hug, must_be: at_most, unit: cm, strict: 10, medium: 20, lenient: 40, source: guess, limit_cm: [30, 50]}
     - {metric: sphere_inter_robot_penetration, must_be: at_most, unit: cm, strict: 2.5, medium: 5, lenient: 10, source: guess, limit_cm: [10, 15]}
     - {metric: foot_penetration_max_depth, must_be: at_most, unit: cm, strict: 1, medium: 2, lenient: 4, source: guess, limit_cm: [5, 8]}
-not_in_demo: [Add interaction type, Add your own clip, Your own metrics, Policy names, Physics (PD)]
+not_in_demo: [Add task, Add your own clip, Your own metrics, Policy names, Physics (PD)]

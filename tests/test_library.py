@@ -51,7 +51,7 @@ def test_library_is_the_landing_tab_and_lists_types_metrics_and_clips(tmp_path, 
     res = _run_page(tmp_path, report, hash_="")
     txt = res["rootText"]
     assert [x[1] for x in res["tabs"]][:2] == ["true", "false"]
-    for s in ("Default interaction types", "Your interaction types", "None yet.", "Handshake", "High-five", "Dance", "Reach", "No clips yet",
+    for s in ("Default tasks", "Your tasks", "None yet.", "Handshake", "High-five", "Dance", "Reach", "No clips yet",
               "Metrics it measures (6)", "Average workspace distance", "Sole below floor", "Contact preserved", "Clip 377 · InterHuman", "Edit interactions"):
         assert s in txt, s
     assert "Floor penetration" not in txt
@@ -67,7 +67,7 @@ def test_library_selection_changes_the_summary_and_edit_opens_rules(tmp_path, pa
     assert ["Edit interactions", False] in snaps[3]["buttons"] and snaps[4]["hash"] == "#rules"
 
 
-# ---- Add interaction type -------------------------------------------------------------------------------------------------------
+# ---- Add task -------------------------------------------------------------------------------------------------------
 
 def _shipped_hash():
     return {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in [L.TYPES_CONFIG, *sorted(BUILTIN_DIR.glob("*.yaml"))]}
@@ -151,7 +151,7 @@ def test_server_lists_and_adds_types_and_refuses_bad_requests(user_dir):
 
 
 SERVED_PAGE = {"protocol": "http:", "hostname": "127.0.0.1"}
-ADD = [{"button": "Add interaction type"}, {"input": "Name", "value": "Handshake, formal"}, {"change": "Copy from", "target": {"value": "handshake"}}]
+ADD = [{"button": "Add task"}, {"input": "Name", "value": "Handshake, formal"}, {"change": "Copy from", "target": {"value": "handshake"}}]
 
 
 @needs_node
@@ -177,10 +177,10 @@ def test_page_refreshes_the_types_from_the_server_on_load_and_shows_its_errors(t
 
 @needs_node
 def test_page_checks_the_name_before_saving_and_from_file_it_downloads_the_same_two_files(tmp_path, page_report, user_dir):
-    res = _page_run(tmp_path, page_report, {"actions": [{"button": "Add interaction type"}, {"button": "Save"}, {"input": "Name", "value": "Hug"}, {"button": "Save"},
+    res = _page_run(tmp_path, page_report, {"actions": [{"button": "Add task"}, {"button": "Save"}, {"input": "Name", "value": "Hug"}, {"button": "Save"},
                                                          {"input": "Name", "value": "Handshake, formal"}, {"change": "Copy from", "target": {"value": "handshake"}}, {"button": "Save"}]})
     s = [x["rootText"] for x in res["snaps"]]
-    assert "Enter a name." in s[1] and "hug is already an interaction type." in s[3] and res["typeCalls"] == []
+    assert "Enter a name." in s[1] and "hug is already a task." in s[3] and res["typeCalls"] == []
     assert res["downloads"] == ["handshake_formal.yaml", "interaction_types.yaml"] and "Nothing was saved" in s[-1]
     entry = add_user_type("Handshake, formal", "handshake")                                # the server's own files, byte for byte
     assert res["blobs"] == [(user_dir / "scenarios" / "handshake_formal.yaml").read_text(), user_file_text([entry])]
