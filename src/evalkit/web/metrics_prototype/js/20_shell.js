@@ -15,7 +15,7 @@ function h(tag, props, ...kids) {
 const SVGNS = "http://www.w3.org/2000/svg";   // an XML namespace name, not a request
 function sv(tag, attrs, ...kids) {
   const e = document.createElementNS(SVGNS, tag);
-  for (const [k, v] of Object.entries(attrs || {})) { if (k === "text") e.textContent = v; else e.setAttribute(k, String(v)); }
+  for (const [k, v] of Object.entries(attrs || {})) { if (k === "text") e.textContent = v; else if (k.startsWith("on") && typeof v === "function") e.addEventListener(k.slice(2), v); else e.setAttribute(k, String(v)); }
   for (const c of kids) { if (c) e.append(c); }
   return e;
 }

@@ -124,3 +124,12 @@ dialog { background: var(--card); color: var(--fg); border: 1px solid var(--bord
 .gleg { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 6px 0 8px; font-size: 12px; }
 .gleg-i { display: inline-flex; align-items: center; gap: 6px; }
 .gleg-i svg { flex: none; }
+
+/* problem markers under the timeline: one row per viewer and kind; a shape per marked frame (diamond, triangle, square), a simulated run's hollow */
+.tlg { display: grid; grid-template-columns: minmax(7em, max-content) minmax(0, 1fr); gap: 3px 10px; align-items: center; }
+.tlg .lbl { font-size: 11px; color: var(--muted); }
+.mrow { position: relative; height: 16px; background: var(--track); border-radius: 6px; }
+.mk { position: absolute; top: 1px; width: min(12px, calc(100% / var(--n, 100))); height: 14px; transform: translateX(-50%); padding: 0; border: 0; background: none; cursor: pointer; }
+.mk svg { position: absolute; left: 50%; top: 0; width: 12px; height: 14px; margin-left: -6px; overflow: visible; pointer-events: none; }  /* the shape may be wider than its hit area */
+.mk:hover { outline: 1px solid var(--fg); }
+.strip .failtick { cursor: pointer; }

@@ -9,8 +9,10 @@ PHYSICS = "_physics_"
 
 def physics_candidate(kinematic: dict, block: dict) -> dict:
     """The curve candidate of one simulated run (a `physics_ib` block) on the kinematic candidate of its column."""
+    ps = (block.get("kinematic_on_sim") or {}).get("problem_series_cm") or {}   # the simulated robots' own overlap and sole series, never the kinematic run's
     return {**kinematic, "values": [round(float(v), 4) for v in block["interaction"]["series_cm"]["physics"]], "pair_idx": None,
-            "fall_s": block["fall"]["first_fall_time_s"], "fall_frame": block["fall"]["first_fall_frame"]}
+            "fall_s": block["fall"]["first_fall_time_s"], "fall_frame": block["fall"]["first_fall_frame"],
+            "overlap_cm": ps.get("overlap_cm"), "sole_below_floor_cm": ps.get("sole_below_floor_cm")}
 
 
 def with_physics(curves: dict, blocks: dict) -> dict:

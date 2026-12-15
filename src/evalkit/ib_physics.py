@@ -443,6 +443,9 @@ def kinematic_on_sim(ref_obs, sim, fall, cfg, scn, ratio, n_total, settings: "TH
     except (ValueError, ZeroDivisionError, IndexError) as e:   # e.g. a terminated run observed on only a few frames: a metric function needs more frames than there are
         return {"source": SIM_SOURCE, "status": "not_available", "frames_observed": n, "frames_total": int(n_total), "cells": {},
                 "reason": f"the kinematic metric functions could not run on the {n} observed frames of the simulated clip ({type(e).__name__}: {e})"}
+    from . import problem_series as PS
+    raw = PS.raw_series(sim, scn, cfg, res["meta"]["floor_height_m"], res["meta"]["contact_tolerance_cm"])
+    series_bad = PS.check(raw, res)
     tab = S.build([{"clip_id": str(sim.clip_id), "variant": f"{sim.method}_physics", "keypoint_profile": cfg.keypoint_profile, "result": res}])[0]
     reg = load_registry()
     sim_wins = (res.get("scenario") or {}).get("windows") or []
@@ -472,6 +475,7 @@ def kinematic_on_sim(ref_obs, sim, fall, cfg, scn, ratio, n_total, settings: "TH
                                    "difference_cm": None if gap_key is None or other is None or cells[gap_key]["value"] is None else cells[gap_key]["value"] - other,
                                    "paths": {"run_clip_hand_gap_cm": "the kinematic chart's function (metrics.interaction.hand_gap) on the simulated clip",
                                              "physics_block_window_mean_cm": "interaction.hand_gap_cm.physics_window_mean (headline_gap_cm, the physics table's number)"}},
+            "problem_series_cm": PS.rounded(raw) if not series_bad else {"status": "not_available", "reason": "; ".join(series_bad)},
             "cells": cells}
 
 

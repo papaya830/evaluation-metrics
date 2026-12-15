@@ -77,7 +77,7 @@ def test_the_distance_line_in_a_real_browser(tmp_path):
             await asyncio.sleep(2)
             for clip, tag in (("377", "handshake"), ("1137", "hug")):
                 if clip == "1137":
-                    await pg.select_option("select[aria-label='Switch clip']", index=1)
+                    await pg.select_option("select[aria-label='Task']", index=1)
                     await asyncio.sleep(1)
                     await pg.wait_for_function(ready, timeout=180000)
                     await asyncio.sleep(2)

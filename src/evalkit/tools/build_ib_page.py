@@ -101,6 +101,7 @@ def with_physics_curves(curves: dict, blocks: dict) -> dict:
 def compact(phys: dict) -> dict:
     p = copy.deepcopy(phys)
     p["interaction"].pop("series_cm", None)
+    (p.get("kinematic_on_sim") or {}).pop("problem_series_cm", None)   # the series live on the curve candidates; the card needs only the numbers
     return p
 
 

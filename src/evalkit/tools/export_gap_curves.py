@@ -19,6 +19,7 @@ import numpy as np
 from .. import resources as RS
 from .. import summary as S
 from ..schemas import stamp
+from .. import problem_series as PS
 from ..io import load_npz
 from ..keypoints import human_keypoints, robot_keypoints
 from ..robot_config import find_robot_config, load_robot_config
@@ -36,6 +37,18 @@ HUG_PRESET = RS.PRESETS_DIR / "hug.json"
 
 class ExportError(ValueError):
     pass
+
+
+def problem_fields(variant, clip, scn, cfg, res) -> dict:
+    """The per-frame robot overlap and sole-below-floor series of one run (evalkit.problem_series), refused unless they reproduce the run's stored whole-clip numbers."""
+    m = res["meta"]
+    if "floor_height_m" not in m or "contact_tolerance_cm" not in m:   # a report from before the run settings were recorded: no series (the page then draws no overlap or sole markers)
+        return {}
+    raw = PS.raw_series(clip, scn, cfg, m["floor_height_m"], m["contact_tolerance_cm"])
+    bad = PS.check(raw, res)
+    if bad:
+        raise ExportError(f"{variant}: the per-frame series do not reproduce the stored numbers ({'; '.join(bad)}): nothing was written")
+    return PS.rounded(raw)
 
 
 def _under(child: Path, parent: Path) -> bool:
@@ -103,7 +116,7 @@ def _export_hug(report, runs, clip_id, scn, out, npz_dir, robot_config, load, ec
         if not abs(mean - stored) <= HUG_REL_TOL * abs(stored):
             bad.append(r["variant"])
         cand[r["variant"]] = {"values": vals.tolist(), "windows": wins, "n_frames": int(clip.n_frames), "ratio": ratio, "ratio_source": meta["height_ratio_source"],
-                              "pair_idx": [int(x) for x in pr]}
+                              "pair_idx": [int(x) for x in pr], **problem_fields(r["variant"], clip, scn, cfg, res)}
     for v, c in checks.items():
         echo(f"self-check {v}: mean over window frames {c['mean_over_window_cm']:.6f} cm, stored in report {c['stored_in_report_cm']:.6f} cm"
              + ("   MISMATCH" if v in bad else "   ok"))
@@ -168,7 +181,8 @@ def export(report, npz_dir="data/common", out=None, clips_config=None, robot_con
         checks[r["variant"]] = {"mean_over_window_cm": mean, "stored_in_report_cm": stored}
         if not abs(mean - stored) <= TOL_CM:
             bad.append(r["variant"])
-        cand[r["variant"]] = {"values": d_r.tolist(), "windows": wins, "n_frames": int(clip.n_frames), "ratio": ratio, "ratio_source": meta["height_ratio_source"]}
+        cand[r["variant"]] = {"values": d_r.tolist(), "windows": wins, "n_frames": int(clip.n_frames), "ratio": ratio, "ratio_source": meta["height_ratio_source"],
+                          **problem_fields(r["variant"], clip, scn, cfg, res)}
     for v, c in checks.items():
         echo(f"self-check {v}: mean over window frames {c['mean_over_window_cm']:.4f} cm, stored in report {c['stored_in_report_cm']:.4f} cm"
              + ("   MISMATCH" if v in bad else "   ok"))

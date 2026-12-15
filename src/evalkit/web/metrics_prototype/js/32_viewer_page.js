@@ -118,11 +118,13 @@ function replayOptions(r) {
   return out.length ? out : cfg;
 }
 const replaySpec = (r) => replayOptions(r).find((x) => x.id === r.replay) || { id: r.replay, perFrame: false };
-// Switch the clip: the scenarios that have a report (handshake clip 377, hug clip 1137 in the demo). The choice is the page-wide type, so Rules, the Viewer and Results follow it.
+// Switch the task: the scenarios that have a report (Handshake clip 377, Hug clip 1137 in the demo). The choice is the page-wide type, so Rules, the Viewer and Results follow it.
+// The entries are the task names; a native dropdown cannot show a smaller size inside an entry, so the clip number of the chosen task is the small text beside it.
 function clipSwitch() {
-  const opts = DATA.library.types.filter((ty) => ty.doc && shown().some((t) => t.header.scenario === baseOf(ty))).flatMap((ty) => ty.clips.map((c) => [ty.id, ty.name + " · clip " + c.clip, c.clip]));
-  return h("div", { class: "fld" }, h("label", { text: "Clip" }), h("select", { "aria-label": "Switch clip", onchange: (e) => { const o = opts.find((x) => x[0] === e.target.value); st.type = o[0]; st.clip = o[2]; st.vw = null; st.rs = null; render(); } },
-    opts.map(([id, txt]) => h("option", { value: id, selected: id === st.type }, txt))));
+  const opts = DATA.library.types.filter((ty) => ty.doc && shown().some((t) => t.header.scenario === baseOf(ty))).flatMap((ty) => ty.clips.map((c) => [ty.id, ty.name, c.clip]));
+  const now = opts.find((x) => x[0] === st.type) || opts[0];   // before a task is picked the first entry is the one shown
+  return h("div", { class: "fld" }, h("label", { text: "Task" }), h("span", { class: "taskpick" }, h("select", { "aria-label": "Task", onchange: (e) => { const o = opts.find((x) => x[0] === e.target.value); st.type = o[0]; st.clip = o[2]; st.vw = null; st.rs = null; render(); } },
+    opts.map(([id, txt]) => h("option", { value: id, selected: id === st.type }, txt))), now ? h("span", { class: "small muted", "data-kind": "task-clip", text: " clip " + now[2] }) : null));
 }
 function flagsOf(r) {
   const run = anyRun(r.tiles[r.from - 1] || {}), spec = replaySpec(r);
@@ -255,7 +257,7 @@ function timeline(r, g, fl) {
   const strip = h("div", { class: "strip", role: "img", "aria-label": "Interaction window and flagged frames" },
     g.to > g.from ? h("div", { class: "win", title: "interaction window", style: "left:" + pct(g.from) + ";width:" + (100 * (Math.min(g.to, g.n) - 1 - g.from) / (g.n - 1)) + "%" }) : null,
     fl.flags.map((f) => h("div", { class: "flag", title: "flagged frame " + f, style: "left:" + pct(f) })),
-    failFramesOf(r).map((f) => h("div", { class: "failtick", title: "past your hard limit: frame " + f, "data-frame": f, style: "left:" + pct(f) })));
+    failFramesOf(r).map((f) => h("div", { class: "failtick", title: "past your hard limit: frame " + f + ". Click to go to this frame.", "data-frame": f, style: "left:" + pct(f), onclick: () => seekTo(f) })));
   const head = h("div", { class: "head" }); strip.append(head);
   const scrub = h("input", { type: "range", min: 0, max: Math.max(0, g.n - 1), step: 1, value: Math.round(r.frame), "aria-label": "Pause at a frame", oninput: (e) => { r.frame = Number(e.target.value); vsync(); } });
   const text = h("span", { class: "small muted" }), play = h("button", { onclick: () => { r.play = !r.play; if (r.play) { if (r.frame >= g.n - 1) r.frame = 0; last = performance.now(); raf = requestAnimationFrame(vtick); } vsync(); } }, "Play");
@@ -264,7 +266,10 @@ function timeline(r, g, fl) {
   const speed = h("select", { "aria-label": "Speed", onchange: (e) => { r.speed = Number(e.target.value); } }, CONFIG.viewer.speeds.map((s) => h("option", { value: s, selected: s === r.speed }, s + "x")));
   ui.v = { scrub, text, play, head, g, pct };
   const toWindow = h("button", { disabled: !(g.to > g.from), title: "move every viewer to the first frame of the interaction window", onclick: () => { r.frame = g.from; vsync(); } }, "Jump to the interaction");
-  return h("div", {}, strip, scrub, text, h("div", { class: "btns" }, play, toWindow,
+  const { rows, vms } = markerRows(r, g);
+  ui.markNow = h("p", { class: "small mono", "data-kind": "marker-now", text: markNowText(r, Math.round(r.frame)) });
+  const markNote = vms.some((v) => v.ms.length) ? [markerLegend(vms), h("p", { class: "small muted", "data-kind": "marker-summary", text: markSummary(vms) + " Click a marker to move every viewer to that frame." })] : [];
+  return h("div", {}, h("div", { class: "tlg" }, h("span", { class: "lbl", text: "Timeline" }), strip, ...rows), scrub, text, ui.markNow, ...markNote, h("div", { class: "btns" }, play, toWindow,
     h("button", { disabled: near(-1) === null, onclick: go(() => near(-1)) }, "Previous flagged frame"), h("button", { disabled: near(1) === null, onclick: go(() => near(1)) }, "Next flagged frame"),
     h("button", { disabled: fl.worst === null, onclick: go(() => fl.worst) }, "Jump to worst frame"), h("label", { class: "small", text: "Speed " }, speed)),
     h("p", { class: "small muted", text: windowNote(g) + (failFramesOf(r).length ? " Red ticks are the frames past your hard limit." : "") }));
@@ -276,6 +281,7 @@ function vsync() {   // update the moving parts without redrawing, so the slider
   v.scrub.value = String(f); v.play.textContent = r.play ? "Pause" : "Play"; v.head.style.left = v.pct(f);
   v.text.textContent = v.g.n ? "Frame " + f + " of " + v.g.n + " frames · " + (f / v.g.fps).toFixed(2) + " s" + gapReadout(r, f) : "";
   if (ui.gapNow) ui.gapNow.textContent = gapNow(r, f);
+  if (ui.markNow) ui.markNow.textContent = markNowText(r, f);
   if (ui.chartHead && v.g.t && v.g.t.curves) { const x = chartX(v.g.t, f); ui.chartHead.setAttribute("x1", x); ui.chartHead.setAttribute("x2", x); }
 }
 function vtick(ts) {

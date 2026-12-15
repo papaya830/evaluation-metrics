@@ -407,7 +407,7 @@ def test_each_source_file_has_no_modules_storage_innerhtml_or_stray_requests(f):
 def test_each_built_file_has_no_modules_storage_innerhtml_or_stray_requests_and_the_rules_engine_has_no_dom(report, tmp_path):
     out = B.build_page([report], tmp_path / "page").parent
     built = sorted(f for f in out.rglob("*") if f.is_file())
-    assert len(built) == 23
+    assert len(built) == 24
     for f in built:
         _scan(str(f.relative_to(out)), f.read_text())
     for f in (B.RULES_CORE, out / "js" / "10_rules.js"):

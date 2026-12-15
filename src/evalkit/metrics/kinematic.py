@@ -168,6 +168,16 @@ def skating_ranking_across_theta(duration_by_method: Mapping[str, Sequence[float
     return {"ranking_by_theta_m_s": ranking, "ranking_holds": not flipped, "flipped_pairs": flipped}
 
 
+def _foot_depth_cm(h: np.ndarray) -> np.ndarray:
+    """(T,) depth of the deepest foot below the floor per frame, cm (0 if none is below), from the (T,F) heights."""
+    return np.clip(-h, 0.0, None).max(axis=1) * M_TO_CM
+
+
+def foot_floor_depth_series_cm(foot_pos, floor_height: float = 0.0, sole_offset: float = 0.0, foot_z=None) -> np.ndarray:
+    """The per-frame depths `foot_floor_penetration` summarises: (T,) cm, the deepest foot below the floor, 0 if none is."""
+    return _foot_depth_cm(_heights(_feet(foot_pos), floor_height, sole_offset, foot_z))
+
+
 def foot_floor_penetration(foot_pos, floor_height: float = 0.0, sole_offset: float = 0.0, foot_z=None,
                            deep_cm: float = 1.0) -> dict:
     """Foot below the floor (PDF 2.3, 2.4): h_t = z - floor_height - sole_offset < 0 (foot_z, if given, replaces z).
@@ -180,7 +190,7 @@ def foot_floor_penetration(foot_pos, floor_height: float = 0.0, sole_offset: flo
     h = _heights(f, floor_height, sole_offset, foot_z)
     pen = h < 0
     frames = pen.any(axis=1)
-    depth_cm = np.clip(-h, 0.0, None).max(axis=1) * M_TO_CM  # (T,)
+    depth_cm = _foot_depth_cm(h)  # (T,)
     nan = float("nan")
     return {
         "foot_floor_penetration_duration_frac": float(frames.mean()),
@@ -268,6 +278,20 @@ def foot_sliding_holosoma_style(robot_foot_pos, human_foot_pos, fps: float, step
 DEFAULT_CONTACT_TOLERANCE_CM = default_value("contact.tolerance_cm")  # GUESS: how deep an intended-contact overlap may be (configs/thresholds.yaml)
 
 
+def _pair_depth(a: np.ndarray, b: np.ndarray, ra: np.ndarray, rb: np.ndarray) -> np.ndarray:
+    """(T,Ja,Jb) sphere overlap depth, m: r_a[i] + r_b[j] - |p_a[i] - p_b[j]|."""
+    d = np.linalg.norm(a[:, :, None, :] - b[:, None, :, :], axis=-1)
+    return ra[None, :, None] + rb[None, None, :] - d
+
+
+def _counted_depth(depth: np.ndarray, contact_pairs: Sequence, contact_tolerance_cm: float) -> np.ndarray:
+    """The depths the primary keys count: a pair on `contact_pairs` only if deeper than the tolerance (then with its full depth), every other pair from depth > 0; -inf = not counted."""
+    tol = np.zeros(depth.shape[1:])
+    for i, j in contact_pairs:
+        tol[i, j] = contact_tolerance_cm / M_TO_CM
+    return np.where(depth > tol[None], depth, -np.inf)
+
+
 def _depth_summary(depth: np.ndarray) -> dict:
     """depth (T,Ja,Jb), -inf = ignored pair. Max depth in m, affected frames, worst pair."""
     T = depth.shape[0]
@@ -297,13 +321,9 @@ def inter_robot_penetration(pos_a, pos_b, radii_a, radii_b, contact_pairs: Seque
         raise ValueError(f"pos_a/pos_b must be (T,J,3) with equal T, got {a.shape} and {b.shape}")
     if ra.shape != (a.shape[1],) or rb.shape != (b.shape[1],):
         raise ValueError("radii must be (J,) matching the link axis of each position array")
-    d = np.linalg.norm(a[:, :, None, :] - b[:, None, :, :], axis=-1)  # (T,Ja,Jb)
-    depth = ra[None, :, None] + rb[None, None, :] - d
-    tol = np.zeros(depth.shape[1:])
-    for i, j in contact_pairs:
-        tol[i, j] = contact_tolerance_cm / M_TO_CM
+    depth = _pair_depth(a, b, ra, rb)  # (T,Ja,Jb)
     T = a.shape[0]
-    p = _depth_summary(np.where(depth > tol[None], depth, -np.inf))
+    p = _depth_summary(_counted_depth(depth, contact_pairs, contact_tolerance_cm))
     u = _depth_summary(depth)
     return {
         "inter_robot_penetration_max_depth_cm": p["max_m"] * M_TO_CM,
@@ -318,6 +338,15 @@ def inter_robot_penetration(pos_a, pos_b, radii_a, radii_b, contact_pairs: Seque
         "inter_robot_penetration_model": "sphere_approximation",
         "n_frames": int(T),
     }
+
+
+def inter_robot_depth_series_cm(pos_a, pos_b, radii_a, radii_b, contact_pairs: Sequence = (),
+                                contact_tolerance_cm: float = DEFAULT_CONTACT_TOLERANCE_CM) -> np.ndarray:
+    """The per-frame depths `inter_robot_penetration` summarises (its primary keys): (T,) cm, the deepest counted pair per frame, 0 if none is counted."""
+    a, b = np.asarray(pos_a, dtype=np.float64), np.asarray(pos_b, dtype=np.float64)
+    ra, rb = np.asarray(radii_a, dtype=np.float64), np.asarray(radii_b, dtype=np.float64)
+    counted = _counted_depth(_pair_depth(a, b, ra, rb), contact_pairs, contact_tolerance_cm)
+    return np.clip(counted.reshape(a.shape[0], -1).max(axis=1), 0.0, None) * M_TO_CM
 
 
 def contact_preservation(d_human, d_robot, tau: float = 0.35) -> dict:

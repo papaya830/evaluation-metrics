@@ -60,7 +60,9 @@ function runsUnder(vals, thr) {
 function curveCard(t, lim, mode) {
   const far = mode === "far_human";   // the difference-from-the-human view: no threshold, no human curves
   const cv = t.curves, thr = lim ? lim.cm : cv.threshold_cm, srcWord = lim ? lim.src : "stored default", hard = !far && lim && lim.hard != null ? lim.hard : null, sc = chartScale(t, far ? null : thr, hard), y = (v) => CH.T + sc.plotH * (1 - v / sc.ymax), fps = cv.fps;
-  const svg = sv("svg", { viewBox: "0 0 " + CH.W + " " + CH.H, role: "img", "aria-label": far ? "Difference from the human's hand gap per frame, cm" : "Hand gap per frame, cm", style: "width:100%;height:auto" });
+  const ty = typeOfClip(t.clip_id), lanes = [];   // one lane under the plot per candidate and marker kind that has frames (frames are the same axis as the curves)
+  sc.labels.forEach((c) => candMarkers(cv, c, ty).filter((m) => m.kind !== "fall" && m.frames.length).forEach((m) => lanes.push({ c, m })));
+  const HH = CH.H + lanes.length * CH.ROW, svg = sv("svg", { viewBox: "0 0 " + CH.W + " " + HH, role: "img", "aria-label": far ? "Difference from the human's hand gap per frame, cm" : "Hand gap per frame, cm", style: "width:100%;height:auto" });
   const plot = sv("g", { "clip-path": "url(#gapclip)" });   // curves above the fitted axis are cut off at the top of the plot
   svg.append(sv("defs", {}, sv("clipPath", { id: "gapclip" }, sv("rect", { x: CH.L, y: CH.T, width: CH.W - CH.L - CH.R, height: sc.plotH }))));
   const sel = t.columns[st.method], selWin = (cv.candidates[sel] || Object.values(cv.candidates)[0]).windows;
@@ -71,9 +73,12 @@ function curveCard(t, lim, mode) {
   falls.forEach(({ c, f }) => svg.append(sv("rect", { x: chartX(t, f), y: CH.T, width: Math.max(0, CH.W - CH.R - chartX(t, f)), height: sc.plotH, fill: mine ? GAP_STYLE.fallFill : GAP_STYLE.fallFillNeutral }, sv("title", { text: "after the first fall of the physics run" })),
     sv("line", { x1: chartX(t, f), x2: chartX(t, f), y1: CH.T, y2: CH.T + sc.plotH, style: fallLine }, sv("title", { text: "first fall " + fmt(cv.candidates[c].fall_s) + " s" })),
     sv("text", { class: "cand", x: chartX(t, f) + 4, y: CH.T + 22, fill: mine ? "#b3261e" : "var(--muted)", text: "first fall " + fmt(cv.candidates[c].fall_s) + " s (" + candName(c) + ")" })));
+  sc.labels.forEach((c) => candMarkers(cv, c, ty).filter((m) => m.kind === "fall").forEach((m) => { const f = m.frames[0], col = candColor(c);
+    svg.append(sv("g", { class: "mk-chart", "data-marker": "fall", "data-frame": f, "data-cand": c, "data-sim": "1", transform: "translate(" + chartX(t, f).toFixed(1) + "," + (CH.T + 8) + ")", style: "cursor:pointer", onclick: () => seekTo(f) },
+      sv("title", { text: markTitle(m, f, candName(c), fps) }), sv("rect", { x: -7, y: -7, width: 14, height: 14, fill: "transparent" }), markShape(m, col, 4))); }));
   svg.append(sv("line", { class: "axis", x1: CH.L, x2: CH.W - CH.R, y1: y(0), y2: y(0) }), sv("line", { class: "axis", x1: CH.L, x2: CH.L, y1: CH.T, y2: y(0) }),
     sv("text", { class: "cand", x: CH.L - 4, y: y(0) + 3, "text-anchor": "end", text: "0" }), sv("text", { class: "cand", x: CH.L - 4, y: CH.T + 8, "text-anchor": "end", text: fmt(sc.ymax) + " cm" }),
-    sv("text", { class: "cand", x: CH.L, y: CH.H - 6, text: "0 s" }), sv("text", { class: "cand", x: CH.W - CH.R, y: CH.H - 6, "text-anchor": "end", text: ((sc.N - 1) / fps).toFixed(2) + " s" }));
+    sv("text", { class: "cand", x: CH.L, y: HH - 6, text: "0 s" }), sv("text", { class: "cand", x: CH.W - CH.R, y: HH - 6, "text-anchor": "end", text: ((sc.N - 1) / fps).toFixed(2) + " s" }));
   if (!far) svg.append(sv("line", { x1: CH.L, x2: CH.W - CH.R, y1: y(thr), y2: y(thr), style: GAP_STYLE.threshold }, sv("title", { text: "threshold " + fmt(thr) + " cm: " + (lim && lim.src === "your passing target" ? "your passing target" : cv.threshold_source) })),
     sv("text", { class: "cand", x: CH.L + 6, y: y(thr) - 3, text: "threshold " + fmt(thr) + " cm" + (lim && lim.src === "your passing target" ? " (your target)" : "") }));   // short on the plot; the legend says where it comes from
   if (hard !== null) svg.append(sv("line", { x1: CH.L, x2: CH.W - CH.R, y1: y(hard), y2: y(hard), style: GAP_STYLE.limit }, sv("title", { text: "hard limit " + fmt(hard) + " cm: past it the clip fails" })),
@@ -91,6 +96,13 @@ function curveCard(t, lim, mode) {
     const ry = CH.T + sc.plotH + 6 + k * CH.ROW;     // this candidate's own row: the frames the rule flags (above the limit, inside its window) are shaded
     if (!far) svg.append(sv("text", { class: "cand", x: CH.L - 4, y: ry + 8, "text-anchor": "end", text: candName(c) }));
     if (!far) runsOf(vals.map((v, f) => v > thr && cd.windows.some((w) => f >= w[0] && f < w[1]))).forEach(([a, b]) => svg.append(sv("rect", { x: chartX(t, a), y: ry, width: Math.max(1.5, chartX(t, b) - chartX(t, a)), height: CH.ROW - 3, fill: col }, sv("title", { text: candName(c) + " flagged, frames " + a + " to " + (b - 1) }))));
+  });
+  const step = (CH.W - CH.L - CH.R) / Math.max(1, sc.N - 1);   // one frame's width: a marker's click area is no wider, so a click lands on the frame it shows
+  lanes.forEach(({ c, m }, j) => {   // the problem markers: one shape per frame, in the run's colour, hollow when simulated; hover gives the depth, click seeks
+    const col = candColor(c), ly = CH.T + sc.plotH + 6 + sc.labels.length * CH.ROW + 2 + j * CH.ROW;
+    svg.append(sv("text", { class: "cand", x: CH.L - 4, y: ly + 7, "text-anchor": "end", text: MARK_KINDS[m.kind].label.toLowerCase() + (m.sim ? " (sim.)" : "") }));
+    m.frames.forEach((f) => svg.append(sv("g", { class: "mk-chart", "data-marker": m.kind, "data-frame": f, "data-cand": c, "data-sim": m.sim ? "1" : "0", transform: "translate(" + chartX(t, f).toFixed(1) + "," + (ly + CH.ROW / 2) + ")", style: "cursor:pointer", onclick: () => seekTo(f) },
+      sv("title", { text: markTitle(m, f, candName(c), fps) }), sv("rect", { x: -step / 2, y: -CH.ROW / 2, width: step, height: CH.ROW, fill: "transparent" }), sv("g", { "pointer-events": "none" }, markShape(m, col, 3)))));
   });
   svg.append(plot);
   ui.chartHead = sv("line", { x1: chartX(t, st.frame), x2: chartX(t, st.frame), y1: CH.T, y2: CH.T + sc.plotH, style: GAP_STYLE.cursor });
@@ -114,6 +126,7 @@ function curveCard(t, lim, mode) {
     w0 ? li(swBox(GAP_STYLE.windowFill), "interaction window (frames " + w0[0] + " to " + (w0[1] - 1) + ", " + candName(sel) + ")") : null,
     holdDrawn ? li(swBox(GAP_STYLE.holdFill), "hold phase") : null,
     li(swDots(cols), far ? "closest to the human (dot on a curve)" : "closest frame (dot on a curve)"),
+    ...(() => { const ms = sc.labels.flatMap((c) => candMarkers(cv, c, ty)); return ["overlap", "sole", "fall"].filter((k) => ms.some((m) => m.kind === k && (k === "fall" || m.frames.length))).map((k) => li(markSwatch(k, ms.filter((m) => m.kind === k).every((m) => m.sim), "var(--fg)"), markLegendText(k, ms))); })(),
     ...falls.map(({ c }) => li(swLine(fallLine), "first fall of " + candName(c) + ", " + fmt(cv.candidates[c].fall_s) + " s: the shaded part after it is measured after a fall")),
     li(swLine(GAP_STYLE.cursor), "current frame"),
     far ? null : li(swBars(cols), "bars under the plot, one row per robot. Flagged: " + flagText(lim || { cm: thr, src: srcWord }) + "."));
