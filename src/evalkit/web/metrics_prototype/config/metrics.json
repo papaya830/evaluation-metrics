@@ -5,7 +5,6 @@
     "dance": ["awd", "hand_gap", "contact_preservation", "sphere_inter_robot_penetration", "foot_penetration_max_depth", "foot_skating_duration", "jerk", "jpe"],
     "reach": ["sphere_inter_robot_penetration", "foot_penetration_max_depth", "foot_skating_duration", "jerk", "contact_prf1"]
   },
-  "curveKeys": ["hand_gap_wrist_rr_handshake"],
   "presetNote": "starting values, not recommendations",
   "wristParts": ["right wrist", "left wrist", "either wrist"],
   "tasks": [["reference", "Stay close to the reference", "recommended"], ["limit", "Stay within a fixed limit", "a number in cm, advanced"], ["none", "No success task", "advanced"]],
