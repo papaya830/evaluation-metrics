@@ -92,13 +92,14 @@ function resultPanels(robots, ty, rows) {
     p.bars.forEach((b, k) => { const x = robots[k]; b.color = CONFIG.viewer.colors[x.i]; b.label = "Viewer " + (x.i + 1); b.selected = true;
       if (x.phys) { b.sim = true; b.run = tileRun(x.tl) || candName(x.tl.method) + " physics"; b.facts = simFacts(x, row.key);
         if (b.kind === "bar" || b.kind === "dot") b.title = "Viewer " + (x.i + 1) + " (simulated): " + row.key + ": " + String(b.value) + " (" + simText(b.facts) + ")";
-        else { b.reason = cells[k].reason; b.kind = "phys"; b.title = "Viewer " + (x.i + 1) + ": no value for this viewer: " + b.reason; } } });
+        else { b.reason = cells[k].reason; b.kind = "phys"; b.title = "Viewer " + (x.i + 1) + ": no value for this viewer: " + plainText(b.reason); } } });
     const rule = linesDoc(ty).rules.find((x) => x.metric === row.key);
     if (rule) {   // the dashed line is your pass/fail line, in the metric's own unit
       const vmax = Math.max(Math.abs(rule.value.value), ...p.bars.filter((b) => b.kind === "bar").map((b) => Math.abs(b.value)));
       p.bars.forEach((b) => { if (b.kind === "bar") b.frac = Math.abs(b.value) / vmax; });
       p.line = { value: rule.value.value, frac: Math.abs(rule.value.value) / vmax };
     }
+    p.ctx = { tables: robots.filter((x) => x.run).map((x) => x.run.t), hasSim: robots.some((x) => x.phys) };   // what the chart's note detail reads (never serialised)
     p.simReading = p.bars.some((b) => b.sim) ? SIM_READING[row.key] || null : null;
     // the hand gap has two numbers for a simulated run (the kinematic chart's function, and the physics table's own path): equal in every run so far; shown side by side when they are not
     p.pathNotes = robots.filter((x) => x.phys && x.phys.kinematic_on_sim && x.phys.kinematic_on_sim.hand_gap_two_paths.key === row.key).map((x) => ({ i: x.i, t: x.phys.kinematic_on_sim.hand_gap_two_paths }))

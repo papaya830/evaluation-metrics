@@ -31,18 +31,45 @@ const simTextOf = (f) => (f ? simText(f) : "");
 function panelNotes(p) {
   const out = [], reasons = new Map();
   p.bars.filter((b) => b.kind === "na" || b.kind === "ran").forEach((b) => { const k = (b.kind === "ran" ? "ran" : "n/a") + (b.reason ? ": " + b.reason : ""); reasons.set(k, [...(reasons.get(k) || []), candName(b.cand)]); });
-  [...reasons].forEach(([why, who]) => out.push({ kind: "reason", text: who.join(", ") + " " + why }));
+  [...reasons].forEach(([why, who]) => out.push({ kind: "reason", text: who.join(", ") + " " + plainReason(why) }));
   p.bars.filter((b) => b.sim && b.kind !== "phys").forEach((b) => out.push({ kind: "simulated", color: b.color, head: b.label, text: " (" + b.run + "): simulated robot, value from the simulation's qpos (sim_qpos), not the kinematic reference of this retargeter · " + simTextOf(b.facts) }));
-  p.bars.filter((b) => b.kind === "phys").forEach((b) => out.push({ kind: "no-value-physics", color: b.color, head: b.label, text: " (" + b.run + "): no value for this viewer: " + (b.reason || "no value on the simulated run") + " · " + simTextOf(b.facts) }));
+  p.bars.filter((b) => b.kind === "phys").forEach((b) => out.push({ kind: "no-value-physics", color: b.color, head: b.label, text: " (" + b.run + "): no value for this viewer: " + plainText(b.reason || "no value on the simulated run") + " · " + simTextOf(b.facts) }));
   if (p.simReading) out.push({ kind: "sim-reading-note", head: "Reading the simulated value: ", text: p.simReading });
   (p.pathNotes || []).forEach((q) => out.push({ kind: "hand-gap-two-paths", text: "Viewer " + (q.i + 1) + " hand gap, two paths: " + fmt(q.t.run_clip_hand_gap_cm) + " cm by the kinematic chart's function (this bar), " + fmt(q.t.physics_block_window_mean_cm) + " cm by the physics table's own path; difference " + fmt(q.t.difference_cm) + " cm (both simulated)" }));
   return out;
+}
+// ---- the note under a chart: one sentence from the metric's own definition, a direction tag, and the fuller detail behind an info button -------------------------------------
+// The sentences, their sources and the plain n/a reasons are in config/metrics.json (metricNotes); each sentence carries the exact quote it comes from. Nothing here is a measurement.
+const metricNote = (key) => ((CONFIG.metricNotes || {}).metrics || {})[key] || null;
+const plainText = (why) => { const hit = ((CONFIG.metricNotes || {}).naPlain || []).find((x) => new RegExp(x.match).test(why)); return hit ? hit.text : why; };
+const plainReason = (why) => { const t = plainText(why); return t === why ? why : "n/a: " + t; };
+const dirTag = (p, n) => (n && n.tag) || ((CONFIG.metricNotes || {}).directionWords || {})[p.dir || (n && n.dir)] || "";
+function noteDetail(p, n) {
+  const c = p.ctx || { tables: [], hasSim: false }, t = c.tables[0], hd = t && t.header, mn = CONFIG.metricNotes, out = [];
+  const row = (k, v) => out.push(h("div", { class: "small" }, h("b", { text: k + ": " }), v));
+  row("Definition", n.src.map((q, i) => h("span", { class: "notesrc" }, (i ? " · " : "") + "\u201C" + q.quote + "\u201D (" + q.file + ", " + q.where + ")")));
+  row("Measured on", n.measured + (/^hand_gap/.test(p.key) && t && t.hand_gap_point ? " This report measured at the " + t.hand_gap_point.short + "." : "")
+    + (c.hasSim ? " Bars marked simulated are the same functions run on the simulation's own joint angles; the others are the kinematic reference." : ""));
+  const w = hd && hd.windows && hd.windows[0], a = w ? Math.round(w.start_s * hd.fps) : null;
+  row("Frames", !hd ? "not available" : n.frames === "window" ? (w ? "frames " + a + " to " + (a + w.frames - 1) + " of " + hd.n_frames + " (the interaction window, " + w.frames + " frames)" : "the interaction window (this clip has none)") : "all " + hd.n_frames + " frames of the clip at " + hd.fps.toFixed(2) + " fps");
+  const thr = (n.thr || []).map((k) => (t && t.thresholds && t.thresholds[k]) ? (t.thresholds[k].name || k) + " " + thrValue(t.thresholds[k]) + " (" + t.thresholds[k].basis + ")" : null).filter(Boolean);
+  row("Threshold used", ([...thr, ...(n.fixedThr ? [n.fixedThr] : [])].join("; ") || "none") + (thr.length && n.thrWhy ? " (" + n.thrWhy + ")" : ""));
+  const rep = t && DATA.reports.find((r) => String(r.clip_id) === String(t.clip_id) && r.keypoint_profile === "anatomical" && r.verified && n.result in r.verified), ver = rep ? rep.verified[n.result] : null;
+  if (rep) row("Origin", rep.origin[n.result] + (ver === false ? ". " + mn.unchecked : ""));
+  return h("div", { class: "notedetail small muted", hidden: true, "data-kind": "metric-detail" }, out);
+}
+function panelNote(p) {
+  const n = metricNote(p.key), tag = dirTag(p, n);
+  if (!n) return tag ? h("div", { class: "small muted", "data-kind": "metric-note" }, h("span", { class: "dirtag", text: tag })) : null;
+  const detail = noteDetail(p, n), btn = h("button", { class: "small thrinfo", "aria-expanded": "false", "aria-label": "About " + p.name + ": definition and details", title: "definition and details" }, "i");
+  btn.addEventListener("click", () => { detail.hidden = !detail.hidden; btn.setAttribute("aria-expanded", String(!detail.hidden)); });
+  return h("div", { "data-kind": "metric-note" }, h("div", { class: "small muted" }, h("span", { "data-kind": "metric-sentence", text: n.sentence + " " }), tag ? h("span", { class: "dirtag", "data-kind": "direction-tag", text: tag }) : null, " ", btn), detail);
 }
 function panelNode(p) {
   return h("div", { class: "cpanel" + (p.dupOf ? " dup" : ""), title: p.key },
     panelSvg(p),
     h("div", {}, h("b", { text: p.name }), p.unit ? h("span", { class: "small muted", text: " (" + p.unit + ")" }) : null),
-    p.better ? h("div", { class: "small muted", text: p.better }) : null,
+    panelNote(p),
     p.dupOf ? h("span", { class: "badge", text: "same as " + p.dupOf }) : null,
     p.degenerate ? h("span", { class: "badge", text: "near ceiling or nothing to find" }) : null,
     panelNotes(p).map((n) => n.kind === "reason" ? h("div", { class: "small muted", text: n.text })

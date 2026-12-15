@@ -90,9 +90,9 @@ function panelOf(t, r, sel, dup) {
       return { ...base, kind: c.value === 0 ? "dot" : "bar", value: c.value, frac: vmax ? Math.abs(c.value) / vmax : 0,
                title: r.key + ": " + String(c.value) };
     }
-    return { ...base, kind: c.status === "ran" ? "ran" : "na", value: null, reason: c.reason || "", title: r.key + ": " + (c.status === "ran" ? "ran" : "n/a") + (c.reason ? " (" + c.reason + ")" : "") };
+    return { ...base, kind: c.status === "ran" ? "ran" : "na", value: null, reason: c.reason || "", title: r.key + ": " + (c.status === "ran" ? "ran" : "n/a") + (c.reason ? " (" + (typeof plainText === "function" ? plainText(c.reason) : c.reason) + ")" : "") };
   });
-  return { key: r.key, name: displayName(r), unit: unitText(r), better: dirText(r), dupOf: dup[rowId(r)] || null,
+  return { key: r.key, name: displayName(r), unit: unitText(r), better: dirText(r), dir: r.better === "lower" || r.better === "higher" ? r.better : "", dupOf: dup[rowId(r)] || null,
            headline: headlineKeys(t).includes(r.key), degenerate: bars.some((b) => b.degenerate), bars };
 }
 function phaseAt(t, wins) {

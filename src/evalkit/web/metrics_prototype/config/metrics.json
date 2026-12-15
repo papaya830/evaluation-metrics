@@ -57,5 +57,287 @@
     "penetration_duration_tol_1cm": "For how much of the time are the soles below the floor, with a small allowance?",
     "foot_sliding_holosoma_style": "How often do planted feet slide?",
     "jerk": "How smooth is the motion?"
+  },
+  "metricNotes": {
+    "directionWords": {
+      "lower": "lower = closer to the human",
+      "higher": "higher = closer to the human"
+    },
+    "unchecked": "Definition not yet checked against the paper.",
+    "naPlain": [
+      {
+        "match": "pos_h1_rescaled",
+        "text": "Needs the human skeleton rescaled to the robot's bone lengths; this data doesn't provide it."
+      },
+      {
+        "match": "is not in this clip's links",
+        "text": "Needs the robot's rubber-hand bodies; this clip's robot model doesn't have them."
+      },
+      {
+        "match": "does not compute it \\(metric_scope\\)",
+        "text": "This task does not compute it."
+      }
+    ],
+    "metrics": {
+      "awd": {
+        "dir": "lower",
+        "sentence": "Mean absolute difference between the pairwise distance matrices of the original human pair and the retargeted robot pair, averaged over all frames.",
+        "result": "whole_clip.awd",
+        "frames": "whole",
+        "thr": [],
+        "measured": "The primary value uses only the cross-agent block of the distance matrix, with the human distances scaled by the robot/human height ratio; the PDF-literal full matrix is kept as a second value.",
+        "src": [
+          {
+            "file": "docs/metrics.pdf",
+            "where": "section 4.2, lines 542-543 of the extracted text",
+            "quote": "Mean absolute difference between pairwise distance matrices of the original human pair and the retargeted robot pair."
+          },
+          {
+            "file": "src/evalkit/configs/metric_registry.yaml",
+            "where": "metric awd, deviation",
+            "quote": "awd_cross_m (primary) uses only the cross-agent NxN block with human distances scaled by the robot/human height ratio"
+          }
+        ]
+      },
+      "jpe": {
+        "dir": "lower",
+        "sentence": "Mean L2 distance between each robot joint and the morphologically rescaled mocap reference, over all frames and joints.",
+        "result": "whole_clip.jpe",
+        "frames": "whole",
+        "thr": [],
+        "measured": "Robot joints against the human skeleton refitted to the robot's bone lengths.",
+        "na": "Needs the human skeleton rescaled to the robot's bone lengths; this data doesn't provide it.",
+        "src": [
+          {
+            "file": "docs/metrics.pdf",
+            "where": "section 4.1, line 516 of the extracted text",
+            "quote": "Mean L2 distance between each robot joint and the morphologically rescaled mocap reference."
+          },
+          {
+            "file": "src/evalkit/metrics/interaction.py",
+            "where": "jpe docstring",
+            "quote": "mean over frames and joints of ||robot - rescaled human||"
+          },
+          {
+            "file": "src/evalkit/configs/metric_registry.yaml",
+            "where": "metric jpe, deviation",
+            "quote": "needs the human skeleton rescaled to the robot bone lengths (pos_h*_rescaled), which no adapter produces yet"
+          }
+        ]
+      },
+      "hand_gap_wrist_rr_handshake": {
+        "dir": "lower",
+        "sentence": "Gap between the two robots' right wrist links (wrist_yaw_link origin), mean over the frames of the interaction window.",
+        "result": "in_window.hand_gap",
+        "frames": "window",
+        "thr": [
+          "success.dist_m"
+        ],
+        "thrWhy": "the distance the success rule and the chart's flagged frames use",
+        "measured": "The wrist link origin, not a palm point.",
+        "src": [
+          {
+            "file": "src/evalkit/configs/metric_registry.yaml",
+            "where": "metric hand_gap_wrist_rr_handshake, definition",
+            "quote": "handshake: wrist-link origin gap (wrist_yaw_link), right wrist to right wrist, in-window mean; neither is a palm point"
+          }
+        ]
+      },
+      "hand_gap_wrist_min4_hug": {
+        "dir": "lower",
+        "sentence": "Gap between the two robots' wrist links (wrist_yaw_link origin): the closest of the four wrist pairs, mean over the frames of the interaction window.",
+        "result": "hand_gap_definitions",
+        "frames": "window",
+        "thr": [],
+        "measured": "The wrist link origin, not a palm point.",
+        "src": [
+          {
+            "file": "src/evalkit/configs/metric_registry.yaml",
+            "where": "metric hand_gap_wrist_min4_hug, definition",
+            "quote": "hug: wrist-link origin gap (wrist_yaw_link), min over the four wrist pairs, in-window mean; neither is a palm point"
+          }
+        ]
+      },
+      "hand_gap_handbody_rr_handshake": {
+        "dir": "lower",
+        "sentence": "Gap between the two robots' right hand bodies (rubber_hand origin), mean over the frames of the interaction window.",
+        "result": "hand_gap_definitions",
+        "frames": "window",
+        "thr": [],
+        "measured": "The hand body origin, not a palm point.",
+        "na": "Needs the robot's rubber-hand bodies; this clip's robot model doesn't have them.",
+        "src": [
+          {
+            "file": "src/evalkit/configs/metric_registry.yaml",
+            "where": "metric hand_gap_handbody_rr_handshake, definition",
+            "quote": "handshake: hand-body origin gap (rubber_hand), right to right, in-window mean; neither is a palm point"
+          }
+        ]
+      },
+      "hand_gap_handbody_min4_hug": {
+        "dir": "lower",
+        "sentence": "Gap between the two robots' hand bodies (rubber_hand origin): the closest of the four pairs, mean over the frames of the interaction window.",
+        "result": "hand_gap_definitions",
+        "frames": "window",
+        "thr": [],
+        "measured": "The hand body origin, not a palm point.",
+        "na": "Needs the robot's rubber-hand bodies; this clip's robot model doesn't have them.",
+        "src": [
+          {
+            "file": "src/evalkit/configs/metric_registry.yaml",
+            "where": "metric hand_gap_handbody_min4_hug, definition",
+            "quote": "hug: hand-body origin gap (rubber_hand), min over the four wrist pairs, in-window mean; neither is a palm point"
+          }
+        ]
+      },
+      "contact_preservation": {
+        "dir": "higher",
+        "sentence": "Fraction of frames where the robot maintains contact when the mocap data shows the humans were in contact (wrist-to-wrist distance under 0.35 m), over the whole clip.",
+        "result": "whole_clip.contact_preservation",
+        "frames": "whole",
+        "thr": [],
+        "fixedThr": "0.35 m on the scenario's contact distance (fixed by the definition)",
+        "measured": "The scenario's contact distance between the two agents, for the human and for the robot.",
+        "src": [
+          {
+            "file": "docs/metrics.pdf",
+            "where": "section 2.5, lines 330-331 of the extracted text",
+            "quote": "Fraction of frames where the robot maintains contact when the mocap data shows the humans were in contact."
+          },
+          {
+            "file": "docs/metrics.pdf",
+            "where": "section 2.5, Step 2",
+            "quote": "Classify using 0.35 m threshold"
+          },
+          {
+            "file": "src/evalkit/metrics/kinematic.py",
+            "where": "contact_preservation docstring",
+            "quote": "Fraction of 'should touch' frames where the robot touches (PDF 2.5)."
+          },
+          {
+            "file": "src/evalkit/configs/metric_registry.yaml",
+            "where": "metric contact_preservation, deviation",
+            "quote": "implemented as recall at tau = 0.35 m on the scenario's contact distance"
+          }
+        ]
+      },
+      "contact_prf1": {
+        "dir": "higher",
+        "sentence": "Contact precision, recall and F1 of the robot against the mocap, frame by frame, micro-averaged over all frames at τ = 0.2, 0.35 and 0.5 m.",
+        "result": "whole_clip.f1",
+        "frames": "whole",
+        "thr": [
+          "f1.taus_m"
+        ],
+        "measured": "Contact is the scenario's contact distance being under τ, for the human (ground truth) and for the robot.",
+        "src": [
+          {
+            "file": "docs/metrics.pdf",
+            "where": "section 4.3, lines 573-575 of the extracted text",
+            "quote": "Binary classification of contact per frame. Ground truth comes from the mocap. Evaluated at"
+          },
+          {
+            "file": "src/evalkit/metrics/interaction.py",
+            "where": "contact_f1_by_tau docstring",
+            "quote": "y = d_human < tau, yhat = d_robot < tau"
+          },
+          {
+            "file": "src/evalkit/configs/metric_registry.yaml",
+            "where": "metric contact_prf1, deviation",
+            "quote": "micro-averaged over frames; tau 0.2 / 0.35 / 0.5 m"
+          }
+        ]
+      },
+      "sphere_inter_robot_penetration": {
+        "dir": "lower",
+        "sentence": "Deepest overlap between the two robots over the whole clip, with each robot link modelled as a sphere on its link origin (an approximation).",
+        "result": "whole_clip.inter_robot_penetration",
+        "frames": "whole",
+        "thr": [
+          "contact.tolerance_cm"
+        ],
+        "thrWhy": "how deep an overlap on an intended contact pair may be before it counts",
+        "tag": "lower = less overlap",
+        "measured": "Link spheres of both robots; an overlap on an intended contact pair counts only beyond the tolerance. The repo cites no paper for it.",
+        "src": [
+          {
+            "file": "src/evalkit/metrics/kinematic.py",
+            "where": "inter_robot_penetration docstring",
+            "quote": "APPROXIMATE overlap between two robots, modelling each link as a sphere on its origin."
+          },
+          {
+            "file": "src/evalkit/metrics/kinematic.py",
+            "where": "inter_robot_penetration docstring",
+            "quote": "an overlap on them is allowed up to `contact_tolerance_cm`"
+          }
+        ]
+      },
+      "foot_skating_duration": {
+        "dir": "lower",
+        "sentence": "Fraction of frames where a foot is sliding while it should be planted.",
+        "result": "whole_clip.foot_skating",
+        "frames": "whole",
+        "thr": [
+          "skating.theta_m_s",
+          "skating.near_ground_m"
+        ],
+        "measured": "Horizontal foot speed above θ while the foot is near the ground, using the true per-frame sole height; divided by all frames of the clip.",
+        "src": [
+          {
+            "file": "docs/metrics.pdf",
+            "where": "section 2.1, line 266 of the extracted text",
+            "quote": "Fraction of frames where a foot is sliding while it should be planted."
+          },
+          {
+            "file": "src/evalkit/configs/metric_registry.yaml",
+            "where": "metric foot_skating_duration, deviation",
+            "quote": "near-ground foot height is the true per-frame sole z"
+          }
+        ]
+      },
+      "foot_penetration_max_depth": {
+        "dir": "lower",
+        "sentence": "Worst-case distance the foot sinks below the floor, in cm, over the whole clip (the worse of the two robots).",
+        "result": "whole_clip.foot_floor_penetration",
+        "frames": "whole",
+        "thr": [
+          "floor.height_m"
+        ],
+        "measured": "The lowest point of the foot sole against the floor height; the link-origin version is kept as a second value.",
+        "src": [
+          {
+            "file": "docs/metrics.pdf",
+            "where": "section 2.4, line 322 of the extracted text",
+            "quote": "Worst-case distance the foot sinks below the floor in cm."
+          },
+          {
+            "file": "src/evalkit/configs/metric_registry.yaml",
+            "where": "metric foot_penetration_max_depth, deviation",
+            "quote": "true sole z primary, link origin secondary, foot-floor only"
+          }
+        ]
+      },
+      "jerk": {
+        "dir": "lower",
+        "sentence": "Mean size of the jerk (the third difference of joint positions, in m/s³) over all joints and frames.",
+        "result": "whole_clip.jerk",
+        "frames": "whole",
+        "thr": [],
+        "tag": "lower = smoother",
+        "measured": "Joint positions of each robot, next to the human mocap baseline.",
+        "src": [
+          {
+            "file": "docs/metrics.pdf",
+            "where": "section 2.6, Steps 4-5",
+            "quote": "Report mean and std of S in m/s3"
+          },
+          {
+            "file": "src/evalkit/metrics/kinematic.py",
+            "where": "jerk_stats docstring",
+            "quote": "Mean and std of ||jerk|| in m/s^3 (PDF 2.6), third difference of positions."
+          }
+        ]
+      }
+    }
   }
 }
