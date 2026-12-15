@@ -167,7 +167,7 @@ def test_near_constant_joint_reports_when_it_sits_at_a_limit():
 
 
 def test_g1_keypoint_profiles_and_verified_targets():
-    cfg = load_robot_config(ROOT / "configs" / "robots" / "g1.yaml")
+    cfg = load_robot_config(ROOT / "src" / "evalkit" / "configs" / "robots" / "g1.yaml")
     assert cfg.keypoint_profile == "anatomical" and cfg.profile_names() == ["anatomical", "gmr_targets", "omni_targets"]
     assert cfg.keypoints["left_wrist"] == "left_wrist_yaw_link"
     assert cfg.keypoints["head"] == "head_point" and cfg.derived_links["head_point"] == {"parent": "torso_link", "offset_m": (0.0, 0.0, 0.4)}
@@ -195,7 +195,7 @@ def test_provenance_roundtrips_through_npz_and_is_validated(tmp_path):
 
 
 def test_crosscheck_names_definitions_and_claims_nothing():
-    cfg = load_robot_config(ROOT / "configs" / "robots" / "synthetic.yaml")
+    cfg = load_robot_config(ROOT / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml")
     text = format_crosscheck({"robot1": {"skating": 0.25, "note": "x"}}, make_clip(), cfg)
     assert "EXISTING metrics.json" in text and "robot1.skating" in text and "0.25" in text
     assert "imitates 'skating > 5 cm/s'" in text and "imitates 'penetration share over 1 cm'" in text

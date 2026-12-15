@@ -8,7 +8,7 @@ Status: **step 6 of 7** (plus the restructure, default clips, F1 baselines, hand
 inputs, "what a bad score means") are added as each metric lands.
 
 ## Scenarios (step 3)
-`evalkit/scenarios/*.yaml`; logic in `scenario.py` (loading, pair distances, analysis) and `windows.py`
+`src/evalkit/scenarios/*.yaml`; logic in `scenario.py` (loading, pair distances, analysis) and `windows.py`
 (pure window, phase and success functions). Computed on the HUMAN data, applied to the robot.
 - **Contact distance:** per pair `{a, b, symmetric}`, agent 1's role `a` to agent 2's role `b`
   (`torso` = the partner's oriented torso box); `symmetric: true` adds the mirror. Per-frame contact
@@ -24,7 +24,7 @@ inputs, "what a bad score means") are added as each metric lands.
 - **Reach:** no contact windows. Pass means no robot contact frames; `n_contact_frames = 0`, so F1 is NaN.
 - Every analysis output records tau, k, k_end, margin, hysteresis, hold fraction and torso box settings.
 
-## Default clips (`configs/clips.yaml`)
+## Default clips (`src/evalkit/configs/clips.yaml`)
 Maps clip id -> scenario -> trigger overrides (`tau_m`, `k_frames`, `margin_m`, `hysteresis`, `k_end_frames`). Defaults: 1137 hug,
 377 handshake, 2367 dance, 1000 reach. When `--scenario` is omitted, `evalkit report` / `evalkit run` take the scenario from this
 file by clip id (one scenario per clip id in a multi-clip report; `--clips-config` points at another file) and print which entry was
@@ -99,7 +99,7 @@ and with N = 0 any difference is refused.
 - **Keypoint links** (VERIFIED by reading the retargeters' configs, not data): GMR targets `*_wrist_yaw_link`,
   `*_shoulder_yaw_link`, `*_elbow_link`, `pelvis`; OmniRetarget (holosoma) targets `*_rubber_hand_link`,
   `*_shoulder_roll_link`, `*_elbow_link`, `pelvis_contour_link` (names from holosoma's own G1 model). So the two
-  methods optimise different points. Three profiles exist in `configs/robots/g1.yaml` and the one used is named in every
+  methods optimise different points. Three profiles exist in `src/evalkit/configs/robots/g1.yaml` and the one used is named in every
   table, plot and CSV row: **`anatomical`** (default, method-neutral: shoulders at the shoulder-joint centre, wrists
   at the wrist), `gmr_targets` and `omni_targets` (secondary rows). VERIFIED (both MJCFs, identical, zero pose): the
   left-right shoulder width is 0.2004 m (pitch link), 0.2811 m (roll) and 0.2936 m (yaw) against the scaled human
@@ -159,10 +159,10 @@ clip (same robot, T, fps) and raise `SourceError` otherwise.
 ## Metrics (one flat list per stage)
 Every metric carries four tags: **stage** (kinematic | physics), **unit** (`per_agent` | `pair`; not the value unit, which has its
 own column), **scope** (`whole_clip` | `in_window`) and **source** required (`reference` | `physics_output`; kinematic metrics also run
-on physics output, but on RAW adapter output with no floor snapping). The tables below are generated from `evalkit/metric_tags.py`
+on physics output, but on RAW adapter output with no floor snapping). The tables below are generated from `src/evalkit/metric_tags.py`
 (`evalkit metrics-table --markdown`); a test keeps them equal. `report.json` records carry a `tags` field (`<scope>.<key>` -> tags),
 `report.csv` a `tags` column (`stage=..;unit=..;scope=..;source=..`); every existing key is unchanged. All kinematic functions live
-in `evalkit/metrics/kinematic.py` and `interaction.py` (arrays in, dict out; units are in the key names); in the result every
+in `src/evalkit/metrics/kinematic.py` and `interaction.py` (arrays in, dict out; units are in the key names); in the result every
 metric sits under `whole_clip` or `in_window`. Physics metrics are in `metrics/physics.py` and are not in `report.json` yet.
 
 <!-- metrics:begin -->
@@ -229,23 +229,23 @@ What a run reads (nothing is copied into the repo; paths come from flags or `con
 - **Robot MJCF:** the model the retargeter itself used (`--mjcf-gmr`, `--mjcf-omni`); link positions come from MuJoCo FK on it.
 - **Human joint-position npz:** `<runs_root>/<clip>/g1/omni/work/hs_data/<clip>_p{1,2}.npz`, key `global_joint_positions`
   (SMPL-X body joints, Z-up, unscaled; `--human-p1/--human-p2/--human-key` override).
-- **Scenario:** `hug | handshake | dance | reach` (or a YAML path), chosen from `configs/clips.yaml` when `--scenario` is omitted.
+- **Scenario:** `hug | handshake | dance | reach` (or a YAML path), chosen from `src/evalkit/configs/clips.yaml` when `--scenario` is omitted.
 - **`hand_gap` alias:** `quick` contains only the alias `hand_gap`, which resolves per scenario to the wrist-link gap (hug -> `hand_gap_wrist_min4_hug`,
   handshake -> `hand_gap_wrist_rr_handshake`; GUESS: wrist link rather than hand body as the default, change `alias_of` in the registry); the four explicit
   keys stay selectable. Keys that do not apply to the clip's scenario (the other scenario's hand gap, a metric outside the scenario's metric_scope)
   are skipped with no `not run` line; a key that applies and cannot run (e.g. a missing `rubber_hand` link, no contact window) still prints one.
-- **Metric selection:** `--metrics` takes presets from `configs/metric_sets.yaml` (`quick` default, `feet`, `interaction`, `physics`,
+- **Metric selection:** `--metrics` takes presets from `src/evalkit/configs/metric_sets.yaml` (`quick` default, `feet`, `interaction`, `physics`,
   `full`) and/or registry keys; `evalkit list-metrics` and `evalkit cite --metrics ...` print the registry. A selected metric that cannot
   run is printed as `not run: <reason>` in the report (and on the console for `export-long`); it is never dropped silently. JSON and CSV
   always keep every computed key; the selection drives the SELECTED METRICS table, the references footer, `export-long` rows and which
   figure panels are drawn (`--only-selected` also shortens `report.txt`).
 
 ## Metric references
-Generated from `configs/metric_registry.yaml` (`evalkit/registry.py`; a test keeps this table equal). Sources are **REPORTED from
+Generated from `src/evalkit/configs/metric_registry.yaml` (`src/evalkit/registry.py`; a test keeps this table equal). Sources are **REPORTED from
 `docs/metrics.pdf` and NOT checked against the papers**; no authors, years or page numbers are recorded. `origin`: `paper` = as in the
 source, `adapted` = from a source with the deviation shown, `custom` = no paper (an inspiration may be named, never a paper). Every record
 starts with `verified_against_paper: false`. **To mark a metric verified:** compare it with the paper, then in
-`configs/metric_registry.yaml` set that record's `verified_against_paper: true`, add `verified_note: "<what was compared, by whom, when>"`
+`src/evalkit/configs/metric_registry.yaml` set that record's `verified_against_paper: true`, add `verified_note: "<what was compared, by whom, when>"`
 and update `deviation` to what you found; regenerate this table (`python -c "from evalkit.registry import references_markdown; print(references_markdown())"`
 into the block below). `report.json` records carry `origin` and `verified` fields (`<scope>.<key>` -> value) and `report.csv` the same two columns.
 
@@ -308,7 +308,7 @@ The humanoid (G1 only) is not written. Run id = `method/stage`, stage = `kinemat
   sphere overlap that frame (`hand-hand`, `hand-torso`, `hand-head`, `other`, `none`); `overlap_cm`: that depth (0 if none); the sphere radii
   are ESTIMATES. Human arrays use the same gap and contact definitions. When variants have different frame counts (GMR vs Omni on 377
   and 2367 after `--trim-human-tail`), `clips[...].frames` and `human` come from the longest run and every run has its own `n_frames` and `fps`.
-- **Videos** are mapped only by `configs/videos.yaml` (`videos: {<clip>: {<method/stage>: <path relative to --videos>}}`); nothing is
+- **Videos** are mapped only by `src/evalkit/configs/videos.yaml` (`videos: {<clip>: {<method/stage>: <path relative to --videos>}}`); nothing is
   matched by name, runs without an entry get `video: null` and are printed, mapped files (`.mp4 .webm .mov` only) are copied into
   `site/videos/`. No npz, pkl or raw data goes into `site/`, and `site/` is in `.gitignore`.
 - **Licence:** InterHuman is CC BY-NC-SA (REPORTED by you). Videos and per-frame arrays derived from it are derived data: do NOT host
@@ -322,22 +322,22 @@ All local only. Nothing here changes an existing metric; new keys are secondary.
 - `evalkit new-scenario --from choices.json --out my.yaml`: validates, writes the YAML, prints the check command. Choices fields are the ones
   the builder page shows (`name, interaction, contact_pair, trigger_cm, trigger_min_frames, success{cm,min_frames,pairs,agents}, forbidden_pairs`).
 - `evalkit check-scenarios --clips 377,1137 --scenario my.yaml`: try any scenario on the HUMAN clips (needs `data/common`).
-- ONE definition: `evalkit/scenarios/builder_spec.json` (YAML template, sentence templates, options, limits), read by Python (`builder.py`) and
-  the page (`evalkit/web/builder_core.js`); `tests/test_builder_js.py` requires identical output under node.
+- ONE definition: `src/evalkit/scenarios/builder_spec.json` (YAML template, sentence templates, options, limits), read by Python (`builder.py`) and
+  the page (`src/evalkit/web/builder_core.js`); `tests/test_builder_js.py` requires identical output under node.
 - `evalkit export-site ... --runs-root <runs_fixed> --charts charts --composites <dir with .mp4 + .panels.json>` now also writes `builder.html`,
   `overview.html` (+ `overview_data.js`, `builder_spec.js`, `builder_presets.js`). `overview.html#det=377` opens a clip's drill-down.
 - `python -m evalkit serve --site site/ [--port 8765]`: 127.0.0.1 only; `/api/validate` runs the human check for edited builder values.
-- `make_composites2.py` (run in evalkit env; `OUT=<dir>`) writes a `.panels.json` next to each composite; page captions are derived from it.
+- `evalkit-tool make-composites` (`src/evalkit/tools/make_composites2.py`; run in the evalkit env; `RU` and `OUT=<dir>`) writes a `.panels.json` next to each composite; page captions are derived from it.
 - `docs/live_view_contract.md`: what the web view would send to the 3D viewer. Not connected.
 - PD results are root-pinned: fall rate, mutual fall rate and global tracking error are not applicable (never 0). PD per-frame series are not exported.
-- Not committed (live outside the repo): `~/evalmet/scripts/pd_table.py` (reads runs_fixed pd_*/physics_stats.json), `~/evalmet/demo_page/*`.
+- Not committed (live outside the repo): a PD table script (reads runs_fixed pd_*/physics_stats.json) and the demo page sources, kept on the lab machine.
 
 ## Report (step 6)
 ```
 evalkit report --clip 1137 --methods gmr,omni,omni_partner,omni_sticking-off \
-  --runs-root ~/isaac/interhuman/runs_fixed \
-  --mjcf-gmr ~/isaac/GMR/assets/unitree_g1/g1_mocap_29dof.xml \
-  --mjcf-omni ~/isaac/holosoma/src/holosoma_retargeting/holosoma_retargeting/models/g1/g1_29dof.xml \
+  --runs-root <runs_fixed folder> \
+  --mjcf-gmr <GMR g1_mocap_29dof.xml> \
+  --mjcf-omni <holosoma g1_29dof.xml> \
   --scenario hug --ratio-from gmr --out results/1137
 ```
 (or `--clips a.npz b.npz ...` for converted clips). It converts each variant with its own MJCF, runs every variant under
@@ -455,7 +455,7 @@ evalkit synth --out data/synthetic.npz
 evalkit run --clip data/synthetic.npz --scenario handshake --out results/
 ```
 `python -m evalkit ...` is equivalent. Options: `--robot-config`, `--floor-height`, `--theta`, `--tolerance-cm`.
-The robot config is found by the clip's `robot` name in `configs/robots/`. Output: a table (rows labelled by
+The robot config is found by the clip's `robot` name in `src/evalkit/configs/robots/`. Output: a table (rows labelled by
 scope) and `results/<clip>_<method>_<scenario>.json`, which records source, robot, method, fps, floor height,
 theta, the scenario trigger settings, F1 taus, tolerances, sole offset, height ratio and hand offsets.
 No plots or CSV yet (step 6).
@@ -570,7 +570,7 @@ Implemented (step 4):
   elbow farther than shoulder) is not used because it fails for arms hanging down (the elbow is nearer the pelvis
   than the shoulder is). It cannot detect a left/right swap. Real InterHuman verification is step 5.
 - `dance.yaml` is an untuned stub (`tuned: false`); every analysis of it carries a warning.
-- Inter-robot penetration radii (`configs/robots/g1.yaml`): VERIFIED only for the shoulder pitch/roll
+- Inter-robot penetration radii (`src/evalkit/configs/robots/g1.yaml`): VERIFIED only for the shoulder pitch/roll
   links (MJCF cylinders, r = 0.03 m). Every other radius is an **ESTIMATE**. VERIFIED: 28 bodies have
   collision-enabled geoms, but most are meshes, and the only primitive geoms besides the shoulders are
   the 4 foot spheres of 5 mm radius (contact points, not body volumes). No radius was derived from the
@@ -578,8 +578,131 @@ Implemented (step 4):
 - Inter-robot penetration counts intended contact unless the scenario's contact pairs are passed via
   `contact_link_pairs(...)` as `contact_pairs`; then the tolerance applies to them.
 
+## InteractionBench page (Brian's results): source-checkout workflow
+A research workflow run from a clone of this repository, not an installed product. `src/evalkit/tools/ib_demo.py` checks the inputs, builds the reports, the
+embedded Godot web viewer and the page, and serves it on 127.0.0.1 only. It is written to run the same way on macOS, Linux and Windows: every step
+runs with the Python that runs the launcher, every program gets an argument list (no shell), so paths may contain spaces, and relative paths are
+resolved from the folder you start it in (`--godot` once, to the absolute program the check ran).
+
+**What has been verified, and what is only intended.**
+- *Verified on macOS (one real integration run):* the official Godot 4.4.1 build and its single-threaded web template, one G1 handshake clip (377)
+  with GMR and OmniRetarget references and PD and YAHMP outcomes (six replays), built by `src/evalkit/tools/ib_demo.py` from work paths containing spaces, then
+  played in a browser: the viewers follow the page's timeline, retargeter and controller can be changed, and the physics-only CSV download carries
+  the right controller identities.
+- *Intended, not yet verified:* Linux and Windows. The commands below for them follow the same code paths but have not been run end to end there.
+  The cross-platform workflow `.github/workflows/portable-checks.yml` checks synthetic fixtures on Linux, macOS and Windows; consult the branch's
+  GitHub Actions results for its current status. These checks do not build Godot or run a browser, and do not qualify native web exports.
+- *Not provided by the repository:* the licensed and private inputs below (motion imports, model folders, outcomes) and Godot 4.4.1 with its export
+  templates, which you fetch separately. A source install alone does not build the page.
+
+The scope is the one already reviewed: two actors that share one compatible G1 model, an SMPL-22 human import, completed or terminated
+`interactionbench.outcome.sqlite.v3` outcomes, the clips listed in `src/evalkit/configs/demo.yaml`. One working scene is not a qualified reusable platform: other
+robots, mixed embodiments, scene objects and external effects need their own adapter work.
+
+**Inputs you provide (private, never in git).** None of these ship with the repository:
+- `manifest.json`: `{"retargeters": [...], "controllers": [...], "missing": {id: reason}, "runs": [{"clip", "retargeter", "import", "model", "outcomes": [...]}]}`.
+  Relative paths are relative to the manifest's folder. Names of the retargeter and controllers are read from the runs' own metadata (`src/evalkit/tools/ib_manifest.py`).
+  A complete example with fake values is `docs/manifest.example.json`. No tool in this repository writes a manifest: it is written by hand, one entry
+  per clip and retargeter, listing the folders that InteractionBench's workflow produced (its motion import, the staged model folder, and one saved
+  outcome per controller). `src/evalkit/tools/ib_demo.py check` then verifies each entry from the recorded hashes (reference, model bundle, import, outcome
+  database) and names the first mismatch, so a wrong entry is reported before anything is built.
+- per run: the import folder (`joint-motion.json`, `import-receipt.json`), the model folder exactly as staged (the MJCF and its mesh files: its
+  identity is InteractionBench's bundle digest over every file in the folder, so an extra `.DS_Store` or a line-ending conversion changes it), and
+  one outcome folder per controller (`run.sqlite3` and the `reference.json` it ran).
+- an InteractionBench checkout (read only); `src/evalkit/third_party/ib_viewer/viewer.patch` must apply to its `integrations/godot/viewer.gd` exactly.
+- Godot **4.4.1-stable** (macOS: `Godot.app`; Windows: the `_console.exe`) and `web_nothreads_release.zip` from the 4.4.1 export templates. Godot's
+  template manager installs them under `~/.local/share/godot/export_templates/4.4.1.stable/` (Linux), `~/Library/Application Support/Godot/export_templates/4.4.1.stable/`
+  (macOS) or `%APPDATA%\Godot\export_templates\4.4.1.stable\` (Windows); the launcher does not search there, you pass the file. Other versions and the
+  thread-enabled template are refused.
+
+macOS (verified as above) / Linux (intended, not yet verified end to end):
+```
+python3 -m venv .venv && .venv/bin/python -m pip install -e ".[ib-web]"
+.venv/bin/python -m evalkit.tools.ib_demo check --manifest "<runs folder>/manifest.json" --work "<work folder>" --ib-repo "<InteractionBench checkout>" \
+    --godot /Applications/Godot.app --web-template "$HOME/Library/Application Support/Godot/export_templates/4.4.1.stable/web_nothreads_release.zip"
+.venv/bin/python -m evalkit.tools.ib_demo build ...same arguments... --serve --port 8766      # then open http://127.0.0.1:8766/index.html
+.venv/bin/python -m evalkit.tools.ib_demo serve --site "<work folder>/build/<stamp>/page"       # a page built earlier: no Godot, MuJoCo or checkout needed
+```
+Windows (PowerShell; intended, not yet verified end to end):
+```
+py -3.12 -m venv .venv; .venv\Scripts\python -m pip install -e ".[ib-web]"
+.venv\Scripts\python -m evalkit.tools.ib_demo check --manifest "D:\ib runs\manifest.json" --work "D:\ib runs" --ib-repo "D:\src\InteractionBench" `
+    --godot "C:\Godot\Godot_v4.4.1-stable_win64_console.exe" --web-template "$env:APPDATA\Godot\export_templates\4.4.1.stable\web_nothreads_release.zip"
+.venv\Scripts\python -m evalkit.tools.ib_demo build ...same arguments... --serve --port 8766
+.venv\Scripts\python -m evalkit.tools.ib_demo serve --site "D:\ib runs\build\<stamp>\page"
+```
+**Running the tests.** The full suite needs the `dev` and `ib-web` extras, Node.js (the page's JavaScript is run under `node`), and Playwright with
+Chrome (the browser tests). Tests that need something missing skip with a reason; the browser tests and the tests on real runs are skipped unless their
+settings are given. Settings (all required for the tests that use them; there are no defaults): `IB_RUNS` (the folder holding `manifest.json`, the run
+folders and `reports/<clip>/report.json`), `IB_REPO` and `GODOT` (an InteractionBench checkout and the Godot 4.4.1 program, for the viewer-line tests),
+`IB_LINES_PAGE` (the URL of a served page) and `IB_CHROME` (the Chrome program) for the browser tests, `HOLOSOMA_G1_XML` and `GMR_G1_XML` (two G1 MJCFs).
+```
+python3 -m venv .venv && .venv/bin/python -m pip install -e ".[dev,ib-web]"     # pytest, mujoco, trimesh, scipy
+.venv/bin/python -m pip install playwright                                         # browser tests only (Chrome itself is installed separately)
+# Node.js 20 or newer: https://nodejs.org (or your package manager); check with `node --version`
+.venv/bin/python -m pytest -q -rs                                                  # -rs prints why each test was skipped
+IB_LINES_PAGE=http://127.0.0.1:<port>/index.html IB_CHROME=<Chrome program> IB_RUNS=<runs folder> .venv/bin/python -m pytest -q tests/test_rules_to_viewer_browser.py
+```
+
+To only serve built pages, `pip install -e .` is enough. `check` lists every problem and writes nothing (no work folder, no output); `build` runs the same
+checks before writing anything. Outputs: `<work>/common`, `<work>/reports/<clip>`, `<work>/build/<stamp>/{viewer3d,page,*.log}` (or `--out`).
+`src/evalkit/tools/build_ib_demo.sh` is kept as a legacy macOS/Linux wrapper (inputs as environment variables, no defaults under a home folder), and
+`src/evalkit/tools/build_ib_viewer3d.py --templates-home` still accepts the old XDG template layout.
+
+**What the evaluator refuses or reports as unavailable** (`src/evalkit/adapters/ib.py`, `ib_outcome.py`, `src/evalkit/ib_physics.py`):
+- *Lineage.* The reference, model, human import and each outcome must carry matching recorded identities: every actor's `model_sha256` and the
+  provenance `targets` equal the model's bundle digest (not the XML file hash); the reference's `provenance.source.sha256` equals the import's
+  `joint-motion.json`, which the import receipt lists among its outputs; each outcome's manifest records this `reference_sha256`, the same model bundle
+  for both actors and (when recorded) this `source_sha256`. A missing identity is refused as unverified, a different one as a mismatch. Clips converted
+  before this check carry no bundle digest: convert them again.
+- *Coverage.* A kept frame is observed when the outcome's nearest sampled state lies within half its sampling interval of the frame (nearest-neighbour
+  quantisation); sampling gaps and sampling coarser than the frame rate are refused. The same half-interval tolerance applies at the end of a run: a
+  frame up to half an interval AFTER the last sampled state is observed and uses that state (for example a frame at 0.1001 s against a last state at
+  0.1000 s with 5 ms sampling); frames further past it are not observed. An outcome that ends before its reference (`terminated` or shorter) is
+  measured by `evalkit report` on the frames it observed, with the not-observed frames counted and marked; its last pose is never repeated beyond
+  that tolerance. The page and the viewer show whole clips, so they REFUSE such an outcome with its coverage in the message (remove it from the
+  manifest or list it under `missing`); this is the smallest honest behaviour for the current full-clip UI. A replay's `execution_status` is the outcome's own.
+- *Outcome schema.* Only `interactionbench.outcome.sqlite.v3` databases are read; another schema is refused by the lineage check (`check`, and
+  `build` before anything is written).
+- *Human provenance.* Read from each run's `import-receipt.json`, never assumed. A receipt that marks the SMPL-X step as a stand-in (the word
+  "stand-in" in the add-on's name or module, or in its `blender` record) is labelled a stand-in, provisional; one that names the add-on (`addon.module`
+  or `addon.name`) is labelled with that name as recorded, which is not a check that the licensed add-on was used, so nothing is called final; one
+  that names no add-on is labelled unknown (`smplx_stand_in: null` in the provenance). On the page each viewer, its caption and each physics card
+  carry their own run's label; the banner states one source when every run agrees and otherwise lists which run is which.
+- *Contacts.* Counted per tick from the contact rows, separately from the net forces: cancelling forces at two body pairs are still contact, a robot
+  touching itself is never robot-robot contact. Net forces are reported under their own `*_net_force_*` names. With `contact_observation:
+  interval_endpoint` the counts are declared lower bounds.
+- *Effort.* Reported only when the simulation declares `effort_receipts: per_tick` (missing receipts are then refused as inconsistent); with
+  `none` or no declaration it is "not available" with the reason, never 0 N m or 0 %.
+
+### Negative feedback: only from a limit or a fall rule you set
+A run is shown as failed only when the reader has set a hard limit on the Rules page (step 6) or chosen a fall rule; the tool's own default verdict never fails, colours or ranks a run.
+- *Hard limit.* Typed, picked from the shipped example values, or the scenario file's `suggested_limits` adopted with the button "Use the suggested limit (X, basis)". Until one of those, the page says "no limit set" and nothing is red. A frame is past the limit when its hand gap inside the interaction window is strictly above it (a value exactly at the limit is not past it). The banner (Viewer and Results), the red ticks on the timeline, the red ring and segments on the chart, the red 3D line labelled "(past limit)" and every export read the same frames (`RulesCore.framesPastLimit`). Each export row records the limit, its origin (`reader`, or `default_adopted` with the scenario file and its sha256), its basis (guess, reported, observed or calibrated), the first frame and time past it, the worst value and frame, and the result; without a limit the cell says "no limit set".
+- *Suggested limits* (`suggested_limits:` in `src/evalkit/scenarios/*.yaml`, each with a basis and a source text) are offered only. Beside a limit that differs from the suggestion the page prints, in muted text, whether the suggested limit would or would not have failed each run; that text is never red and never ranks anything.
+- *Fall.* The fall banner appears only after you press a fall-rule button, in the words of that rule with its basis, the first fall time and which robot fell. A report made with another rule is not shown as a fall (the page cannot recompute one); it says so.
+- The red line needs the viewer build made from `src/evalkit/third_party/ib_viewer/viewer.patch` (`limit_cm` and `limit_frames` in `setMeasure`); an older build draws the line neutral.
+- *The same verdict from Python.* `evalkit summary REPORT --rules RULES --curves gap_curves.json [--targets-report NEW.json]` checks a hard limit on every window frame like the page does (`src/evalkit/rules.py` `frames_past_limit`: strictly past the limit, window frames only; `first_frame`, `worst_frame`) and judges the simulated runs of the report against it (limit result only: "fails", "within limit", "no limit set"). `--targets-report` writes the records with the new key `passing_targets` (limit, origin, basis, first frame, worst value; `physics` per simulated run). Without `--curves` a hard limit is checked on the whole-clip number, as before. `tests/test_rules_parity.py` runs the same generated cases through `rules.py` and `rules_core.js` and compares them.
+
+## evalkit as an installable plugin of InteractionBench
+The evaluator is one installable package, `interaction-eval` (import name `evalkit`), in the `src/` layout. Everything it reads is package data found through
+`importlib.resources` (`evalkit.resources`: `CONFIG_DIR`, `ROBOTS_DIR`, `SCENARIOS_DIR`, `WEB_DIR`, `PROTOTYPE_DIR`, `PRESETS_DIR`, `THIRD_PARTY_DIR`, `TOOLS_DIR`), never a path relative
+to a checkout: `src/evalkit/configs/`, `src/evalkit/scenarios/`, `src/evalkit/web/` (the pages and `rules_core.js`), `src/evalkit/third_party/ib_viewer/` (the viewer patch) and the build tools
+(`src/evalkit/tools/`, run as `evalkit-tool NAME` or `python -m evalkit.tools.NAME`). Nothing is written below the package: built pages and applied reports go to `EVALKIT_SITE_ROOT` (else
+`./site`), your own interaction types to `EVALKIT_USER_DIR` (else `./configs/user`), or to the folder a call names (`evalkit serve --user-dir DIR --applied-root DIR`, the plugin's `call(..., {"user_dir": DIR})`).
+After moving to this layout run `pip install -e .` again (the old editable install pointed at the repository root); the tests read `src/` through `pythonpath` in `pyproject.toml`.
+
+`evalkit.plugin` is the interface a host uses (`interactionbench.evaluators` entry point, `evalkit = evalkit.plugin:get_evaluator`): `info()` (version, code digest, the schemas it writes,
+what this installation can do), `metrics()`, `evaluate(request)` (one run: the report files, `gap_curves.json`, `evaluator.json` and the facts), `apply(job)` (evaluate again with a Rules-page
+scenario), `page_data(records)`, `resources()` and `call(operation, payload)` (`scenario.check`, `scenario.build`, `library.types`, `library.add_type`, `site.export`, `overview.build`).
+Arguments and results are plain JSON values. API version `(1, 0)`: a minor version only adds members and keys. `evaluate` gives the same report numbers as `evalkit report` for the same
+inputs (`tests/test_plugin.py`), and `tests/test_wheel_install.py` builds the wheel, installs it into a clean virtual environment outside the repository and runs the interface from another folder.
+
+`report.json` records now start with `schema` (`interaction-eval.report.v1`) and `schema_version` (`1`); a record without them is a record written before this and is read as before, a newer
+version or another schema is refused with the versions in the message (`evalkit/schemas.py`). No existing key and no metric value changed.
+`SCENARIO_KEYS` (`evalkit/scenarios/scenario.py`) is the one list of scenario-file keys, equal to the Rules page's (`41_scenario.js`, checked by `tests/test_scenario_keys.py`); a misspelt key is refused.
+
 ## Physics metrics (partial, step 7 completes them)
-`evalkit/metrics/physics.py`: `global_tracking_error`, `fall_check`, `mutual_fall_check` (PDF 3.3, 3.4, 5.2) take a
+`src/evalkit/metrics/physics.py`: `global_tracking_error`, `fall_check`, `mutual_fall_check` (PDF 3.3, 3.4, 5.2) take a
 reference and a physics-output clip; they raise `SourceError` for the wrong source and `PinnedRootError` when
 `sim.root_pinned` is true. `large_angle_ratio` (PDF 3.5) refuses reference data and names the limits it uses. Per clip a
 fall is 0 or 1: a flag, not a rate. MPJPE, local tracking error and the PD adapter are not written.

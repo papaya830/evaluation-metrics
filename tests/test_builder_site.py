@@ -19,7 +19,7 @@ def test_builder_files_are_written_with_spec_and_human_presets(tmp_path):
 
 
 def test_page_reads_only_the_shared_files():
-    html = (__import__("pathlib").Path(__file__).resolve().parents[1] / "evalkit" / "web" / "builder.html").read_text()
+    html = (__import__("pathlib").Path(__file__).resolve().parents[1] / "src" / "evalkit" / "web" / "builder.html").read_text()
     for f in ("builder_spec.js", "builder_presets.js", "builder_core.js"):
         assert f'src="{f}"' in html
     assert "NOT CONNECTED" in html and "PLUG-IN POINT" in html and "fetch(" in html and "http://" not in html.replace("http://127.0.0.1", "")

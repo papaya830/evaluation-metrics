@@ -2,6 +2,7 @@ import csv
 import dataclasses
 import json
 import math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -25,7 +26,7 @@ from evalkit.schema import PinnedRootError, SourceError
 from evalkit.synthetic import ROBOT_R_WRIST, make_clip
 
 ROOT = Path(__file__).resolve().parents[1]
-CFG = load_robot_config(ROOT / "configs" / "robots" / "synthetic.yaml")
+CFG = load_robot_config(ROOT / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml")
 HS = load_scenario("handshake")
 PNG = b"\x89PNG\r\n\x1a\n"
 
@@ -346,7 +347,7 @@ def test_cli_report_writes_tables_json_csv_and_plots(tmp_path, capsys):
     for c in three_variants("cl"):
         files.append(str(save_npz(c, tmp_path / f"{c.method}.npz")))
     cfgp = tmp_path / "robot.yaml"
-    cfgp.write_text((ROOT / "configs" / "robots" / "synthetic.yaml").read_text())
+    cfgp.write_text((ROOT / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml").read_text())
     assert main(["report", "--clips", *files, "--scenario", "handshake", "--out", str(tmp_path / "rep"), "--robot-config", str(cfgp)]) == 0
     out = capsys.readouterr().out
     for needle in ("A. IN-WINDOW", "profile: anatomical", "OBSERVATIONS", "report.csv", "grouped_bars.png", "0.500 (n=40/120)"):
@@ -358,15 +359,15 @@ def test_cli_report_writes_tables_json_csv_and_plots(tmp_path, capsys):
     assert data[0]["result"]["meta"]["height_ratio_source"].startswith("fixed")
 
 
-HOLO = Path.home() / "isaac/holosoma/src/holosoma_retargeting/holosoma_retargeting/models/g1/g1_29dof.xml"
-GMR_XML = Path.home() / "isaac/GMR/assets/unitree_g1/g1_mocap_29dof.xml"
+HOLO = Path(os.environ.get("HOLOSOMA_G1_XML", "HOLOSOMA_G1_XML-is-not-set"))     # g1_29dof.xml of the holosoma retargeting models; required for the next test
+GMR_XML = Path(os.environ.get("GMR_G1_XML", "GMR_G1_XML-is-not-set"))            # g1_mocap_29dof.xml of the GMR assets; required for the next test
 
 
-@pytest.mark.skipif(not (HOLO.is_file() and GMR_XML.is_file()), reason="real G1 MJCFs not on this machine")
+@pytest.mark.skipif(not (HOLO.is_file() and GMR_XML.is_file()), reason="needs HOLOSOMA_G1_XML and GMR_G1_XML (the two real G1 MJCFs)")
 def test_omni_targets_profile_resolves_on_holosoma_rubber_hand_link():
     pytest.importorskip("mujoco")
     from evalkit.adapters import fk
-    g1 = load_robot_config(ROOT / "configs" / "robots" / "g1.yaml")
+    g1 = load_robot_config(ROOT / "src" / "evalkit" / "configs" / "robots" / "g1.yaml")
     q = np.zeros((1, 36)); q[0, 3] = 1.0
     out = {}
     for tag, xml in (("gmr", GMR_XML), ("holosoma", HOLO)):
@@ -476,7 +477,7 @@ def test_gitignore_covers_result_dumps_and_licensed_data():
 def test_cli_report_prints_the_summary_and_the_default_reproduction_check(tmp_path, capsys):
     files = [str(save_npz(c, tmp_path / f"{c.method}.npz")) for c in five_variants()]
     cfgp = tmp_path / "r.yaml"
-    cfgp.write_text((ROOT / "configs" / "robots" / "synthetic.yaml").read_text())
+    cfgp.write_text((ROOT / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml").read_text())
     assert main(["report", "--clips", *files, "--scenario", "handshake", "--out", str(tmp_path / "o"), "--robot-config", str(cfgp),
                  "--ratio-from", "gmr", "--no-plots"]) == 0
     out = capsys.readouterr().out

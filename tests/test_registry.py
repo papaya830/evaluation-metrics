@@ -18,7 +18,7 @@ from evalkit.selection import headline, metric_status, not_run_reasons, referenc
 from evalkit.synthetic import make_clip
 
 ROOT = Path(__file__).resolve().parents[1]
-CFG = load_robot_config(ROOT / "configs" / "robots" / "synthetic.yaml")
+CFG = load_robot_config(ROOT / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml")
 REG = load_registry()
 
 
@@ -136,7 +136,7 @@ def test_cli_cite_list_metrics_and_report_selection(tmp_path, capsys):
         main(["cite", "--metrics", "bogus"]) if False else (_ for _ in ()).throw(SystemExit())
     files = [str(save_npz(make_clip(method="good", clip_id="cl"), tmp_path / "g.npz"))]
     cfgp = tmp_path / "r.yaml"
-    cfgp.write_text((ROOT / "configs" / "robots" / "synthetic.yaml").read_text())
+    cfgp.write_text((ROOT / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml").read_text())
     base = ["report", "--clips", *files, "--scenario", "handshake", "--out", str(tmp_path / "rep"), "--robot-config", str(cfgp)]
     assert main([*base, "--metrics", "quick,large_angle_ratio"]) == 0
     out = capsys.readouterr().out

@@ -21,7 +21,7 @@ def built(tmp_path):
              dataclasses.replace(make_clip(source="physics_output", method="pd_on", clip_id="cl"), root_pinned=True)]
     files = [str(save_npz(c, npz / f"cl_{c.method}.npz")) for c in clips]
     cfgp = tmp_path / "r.yaml"
-    cfgp.write_text((ROOT / "configs" / "robots" / "synthetic.yaml").read_text())
+    cfgp.write_text((ROOT / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml").read_text())
     assert main(["report", "--clips", *files, "--scenario", "handshake", "--out", str(tmp_path / "rep"), "--robot-config", str(cfgp),
                  "--no-plots"]) == 0
     return tmp_path, cfgp

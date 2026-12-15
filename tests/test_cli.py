@@ -15,7 +15,7 @@ from evalkit.scenarios.scenario import load_scenario
 from evalkit.synthetic import ROBOT_R_WRIST, make_clip
 
 ROOT = Path(__file__).resolve().parents[1]
-CFG = load_robot_config(ROOT / "configs" / "robots" / "synthetic.yaml")
+CFG = load_robot_config(ROOT / "src" / "evalkit" / "configs" / "robots" / "synthetic.yaml")
 
 
 def strict_load(path):
@@ -135,11 +135,11 @@ def test_table_rows_are_labelled_by_scope():
 
 
 def test_find_robot_config_by_robot_name_and_missing():
-    assert find_robot_config("synthetic_g1", [ROOT / "configs" / "robots"]).foot_links == ("left_ankle", "right_ankle")
-    g1 = find_robot_config("g1", [ROOT / "configs" / "robots"])
+    assert find_robot_config("synthetic_g1", [ROOT / "src" / "evalkit" / "configs" / "robots"]).foot_links == ("left_ankle", "right_ankle")
+    g1 = find_robot_config("g1", [ROOT / "src" / "evalkit" / "configs" / "robots"])
     assert g1.foot_sole_offset_m is None and g1.hand_offset_m["left_wrist"] == (0.0, 0.0, 0.0)
     with pytest.raises(FileNotFoundError):
-        find_robot_config("nope", [ROOT / "configs" / "robots"])
+        find_robot_config("nope", [ROOT / "src" / "evalkit" / "configs" / "robots"])
 
 
 def test_python_dash_m_entry_point_runs(tmp_path):

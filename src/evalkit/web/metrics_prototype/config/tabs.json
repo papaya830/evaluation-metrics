@@ -1,0 +1,6 @@
+{
+  "tabs": [["library", "Library"], ["rules", "Rules"], ["viewer", "Viewer"], ["results", "Results"]],
+  "hiddenTabs": [["define", "Define success"]],
+  "scenarios": {"handshake": "Handshake", "hug": "Hug"},
+  "types": ["handshake", "hug", "reach", "dance"]
+}

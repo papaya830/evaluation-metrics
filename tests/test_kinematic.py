@@ -11,7 +11,7 @@ from evalkit.metrics.kinematic import (
 from evalkit.robot_config import load_robot_config
 from evalkit.synthetic import ROBOT_LINKS
 
-CFG = Path(__file__).resolve().parents[1] / "configs" / "robots"
+CFG = Path(__file__).resolve().parents[1] / "src" / "evalkit" / "configs" / "robots"
 
 
 def sliding_foot(speed, z=0.02, T=101, fps=100.0):
