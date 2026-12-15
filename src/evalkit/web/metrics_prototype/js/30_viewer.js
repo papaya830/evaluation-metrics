@@ -50,11 +50,6 @@ function runsOf(bools) {   // [start, end) runs of true
   bools.forEach((b, i) => { if (b && a === null) a = i; if ((!b || i === bools.length - 1) && a !== null) { out.push([a, b ? i + 1 : i]); a = null; } });
   return out;
 }
-function runsUnder(vals, thr) {
-  const out = []; let a = null;
-  vals.forEach((v, i) => { if (v < thr && a === null) a = i; if ((v >= thr || i === vals.length - 1) && a !== null) { out.push([a, v < thr ? i + 1 : i]); a = null; } });
-  return out;
-}
 // lim: {cm, src} the flag distance in use (gapLimit in 32_viewer_page.js): your passing target when you set one, else the curve's own default. The curve values are
 // precomputed (tools/export_gap_curves.py); the line, its label, the rows under the plot and the flags are drawn from those values in the page.
 function curveCard(t, lim, mode) {
