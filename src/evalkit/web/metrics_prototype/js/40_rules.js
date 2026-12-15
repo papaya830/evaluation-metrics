@@ -1,6 +1,5 @@
 "use strict";
 // ---- rules: the user's pass/fail rules, evaluated in the page from the embedded values -------------------
-const ruleDoc = (t) => st.rules[t.header.scenario] || (st.rules[t.header.scenario] = { rules_version: 1, interaction_type: t.header.scenario, rules: [] });
 const metricChoices = (t) => Object.values(RulesCore.metricRows(t)).filter((r) => r.cells.some(isNum));
 const ruleSentence = (t, r) => {
   const row = RulesCore.metricRows(t)[r.metric], v = r.value, name = row ? displayName(row) : r.metric;
