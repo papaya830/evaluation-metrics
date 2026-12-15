@@ -53,7 +53,7 @@ thresholds:
     name: Fall rule A, pelvis height
     unit: m
     basis: reported
-    source: "InteractionBench docs/scope.md: pelvis below 0.45 m for at least 0.2 s; he calls these 'diagnostic criteria chosen for this investigation'"
+    source: "InteractionBench docs/scope.md: pelvis below 0.45 m for at least 0.2 s; the document calls these 'diagnostic criteria chosen for this investigation'"
     defined_in: "evalkit/ib_physics.py FALL_Z_M"
     changeable: "`<key>` in a thresholds config file (--thresholds); the Rules page exports one"
   fall.rule_a.min_duration_s:
