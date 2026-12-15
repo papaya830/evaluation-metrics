@@ -77,19 +77,6 @@ def entry(value, unit: str, basis: dict, origin: dict, name: str = None, changea
     return out
 
 
-def global_entry(key: str, value, user_from: str = None, default_value=None, check_default: bool = False) -> dict:
-    """The record of one non-scenario threshold. user_from: where a non-default value came from (a CLI flag, 'caller argument'); with check_default,
-    a value that differs from default_value is a user value even when nobody said where it came from."""
-    info = load_global_basis()[key]
-    if user_from is None and check_default and default_value is not None and _differs(value, default_value):
-        user_from = "caller argument (differs from the shipped default)"
-    if user_from is not None:
-        origin = origin_user(user_from, equals_shipped_default=(not _differs(value, default_value)) if default_value is not None else None)
-    else:
-        origin = origin_default(GLOBALS_PATH.relative_to(RS.PACKAGE_DIR).as_posix(), sha256_file(GLOBALS_PATH), info["defined_in"])
-    return entry(value, info["unit"], info, origin, info["name"], info["changeable"])
-
-
 def _differs(a, b) -> bool:
     try:
         return list(a) != list(b)
