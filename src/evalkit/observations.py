@@ -4,13 +4,7 @@ Every line is derived from the numbers in the result (and optional limits of oth
 """
 from __future__ import annotations
 
-import math
-
 MAGNITUDE_NOTE_RAD = 2.0  # joints observed beyond this magnitude get a line even when within their limits
-
-
-def _isnan(x) -> bool:
-    return isinstance(x, float) and math.isnan(x)
 
 
 def observation_lines(res: dict, other_limits: dict = None) -> list:
