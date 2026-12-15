@@ -12,7 +12,7 @@ import numpy as np
 
 from .io import load_npz
 from .keypoints import human_keypoints
-from .scenarios.scenario import (analyze_human, evaluate_reach, evaluate_success, load_scenario, min_distance,
+from .scenarios.scenario import (analyze_human, evaluate_reach, evaluate_success, load_scenario,
                                  pair_distance_series, scenario_for_clip)
 
 
