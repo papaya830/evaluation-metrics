@@ -9,8 +9,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import numpy as np
-
 from ..schema import ClipData
 from . import diagnostics, fk
 from .common import AdapterError, build_qpos, load_motion_pkl, stride_for, stride_indices
