@@ -107,7 +107,7 @@ def test_physics_viewer_in_slot_2_draws_simulated_bars_with_its_frames_fall_and_
         assert "simulated robot" in note and "sim_qpos" in note and f"first fall frame {blk['ff']}" in note and f"window starts at frame {k['window_start_frame']}" in note, note
         assert c["simNotes"][0]["color"]
     assert len(cols) == 1 and "Viewer 2" in cols[0] and "physics PD" in cols[0]                   # the physics-only numbers stay in their own table
-    gap = next(c for c in charts if c["name"] == {"377": "Hand gap", "1137": "Wrist gap to partner's body"}[clip])
+    gap = next(c for c in charts if c["name"] == {"377": "Hand gap", "1137": "Wrist gap (closest pair)"}[clip])
     want = {"377": ("35.1", "96.1"), "1137": ("14", "115")}[clip]                                   # window mean, cm: kinematic reference and the simulated run (3 digits as the page prints)
     assert (gap["bars"][0]["text"][0], gap["bars"][1]["text"][0]) == want, gap["bars"]
 
@@ -297,7 +297,8 @@ def test_kinematic_only_pngs_are_byte_for_byte_those_of_the_previous_build(clip)
             PAGE = saved
         return mine[0], before[0]
     mine, before = run(both)
-    assert mine.keys() == before.keys() and len(mine) == 6 and all(mine[n] == before[n] for n in mine)
+    renamed = [n for n in mine if "hand_gap_wrist_min4_hug" in n]   # the hug gap chart's title changed ("Wrist gap (closest pair)"), and the image draws its title: it alone may differ
+    assert mine.keys() == before.keys() and len(mine) == 6 and all(mine[n] == before[n] for n in mine if n not in renamed) and len(renamed) == (1 if clip == "1137" else 0)
 
 
 def test_exported_chart_images_name_no_person():

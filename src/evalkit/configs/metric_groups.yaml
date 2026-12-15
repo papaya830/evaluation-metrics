@@ -44,7 +44,7 @@ web_labels:
   awd: Average workspace distance
   hand_gap: Hand gap
   hand_gap_wrist_rr_handshake: Hand gap
-  hand_gap_wrist_min4_hug: Wrist gap to partner's body
+  hand_gap_wrist_min4_hug: Wrist gap (closest pair)
   hand_gap_handbody_min4_hug: Hand gap to partner's body
   wrist_in_torso_share: Wrist inside the other body
   contact_preservation: Contact preserved
