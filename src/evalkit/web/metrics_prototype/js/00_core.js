@@ -8,7 +8,6 @@ const BUILDER_SPEC = window.EM_DATA.spec;
 const PRESETS = window.EM_DATA.presets;   // web/presets/*.json, embedded at build time
 
 const st = { fall: { rule: "A", pelvis: "", min: "", force: "", chosen: false }, rules: {}, rulesErr: [], rulesNote: "", clip: null, method: 0, frame: 0, play: false, speed: 1, all: false, focus: null, applied: null, applying: false, type: null, add: null };
-const CURVE_KEYS = CONFIG.curveKeys;   // rows that have an exported per-frame curve (handshake hand gap)
 let ui = {}, raf = 0, last = 0;
 
 // ---- pure helpers (also exported for the node test) -------------------------------------------------
