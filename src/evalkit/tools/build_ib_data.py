@@ -5,7 +5,6 @@ Usage: python tools/build_ib_data.py --manifest <runs>/manifest.json --work <wor
 from __future__ import annotations
 
 import argparse
-import sys
 from pathlib import Path
 
 from .. import resources as RS
