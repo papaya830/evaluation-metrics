@@ -15,7 +15,6 @@ import yaml
 
 from . import resources as RS
 from .export_long import long_rows
-from .geometry import torso_box  # noqa: F401  (kept for parity with the runner's box settings)
 from .hugdiag import _links
 from .io import load_npz
 from .keypoints import human_keypoints, robot_keypoints
