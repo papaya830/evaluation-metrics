@@ -296,14 +296,33 @@ function lineDetails(ty, x, key) {
 }
 // Every threshold the shown report used, with its value, basis (guess / reported / observed / calibrated), source and origin (shipped default or your value). From the report's
 // meta.thresholds; a physics run adds the fall rules from its own block. An older report that recorded none says so.
+// Compact: collapsed under a header with the count; one row per threshold (name, value, basis chip, origin chip); the source sentence is in the row's detail (click the row or its info
+// button); each shipped file and its sha256 are said once in the footer, and a row's detail names its file only when the footer names several. Only where the text is shown changed.
 function thresholdsCard(t, physBlk) {
-  const rows = [], add = (key, e) => rows.push(h("tr", {}, h("td", { text: e.name || key, title: key }), h("td", { class: "mono", text: thrValue(e) }), h("td", {}, basisChips(e)), h("td", { class: "small muted", text: e.basis_source + " · " + originText(e.origin) })));
-  Object.entries((t && t.thresholds) || {}).forEach(([k, e]) => add(k, e));
-  Object.entries((physBlk && physBlk.thresholds) || {}).forEach(([k, e]) => add(k, e));
-  return h("div", { class: "wcard" }, h("h3", { text: "Thresholds used" }),
-    h("p", { class: "small muted", text: "What each number rests on: guess = picked by us, reported = taken from a source named here (not re-checked), observed = measured on data in hand, calibrated = tuned on clips marked good or bad. Default = read from a shipped file; your value = set by you." }),
-    rows.length ? h("table", { class: "rtab" }, h("thead", {}, h("tr", {}, ["Threshold", "Value", "Basis and origin", "Source"].map((x) => h("th", { text: x })))), h("tbody", {}, rows))
-      : h("p", { class: "small" }, basisChips(null), " This report records no basis for its thresholds."));
+  const ents = [...Object.entries((t && t.thresholds) || {}), ...Object.entries((physBlk && physBlk.thresholds) || {})];
+  if (!ents.length) return h("div", { class: "wcard" }, h("h3", { text: "Thresholds used" }), h("p", { class: "small" }, basisChips(null), " This report records no basis for its thresholds."));
+  const ui0 = st.thr || (st.thr = { open: false, rows: {} });
+  const files = new Map();   // the shipped files the defaults were read from, each said once in the footer
+  ents.forEach(([, e]) => { const o = e.origin; if (o && o.kind === "default") files.set(o.file + "\u0000" + o.sha256, o); });
+  const foot = [...files.values()], sameFile = (o) => foot.length === 1 && !!o && o.kind === "default";   // a detail names its file unless the footer names the only one
+  const body = h("div", { id: "thr-body", hidden: !ui0.open });
+  const trs = [];
+  ents.forEach(([key, e], i) => {
+    const user = e.origin && e.origin.kind === "user", did = "thr-d" + i, on = !!ui0.rows[i];
+    const detail = h("tr", { class: "thrdetail", id: did, hidden: !on, "data-kind": "threshold-detail" }, h("td", { colspan: 5, class: "small muted" },
+      h("div", { text: e.basis_source }), sameFile(e.origin) ? null : h("div", { text: originText(e.origin) })));
+    const btn = h("button", { class: "small thrinfo", "aria-expanded": String(on), "aria-controls": did, "aria-label": "Source of " + (e.name || key), title: "show or hide the source" }, "i");
+    const toggle = () => { ui0.rows[i] = !ui0.rows[i]; detail.hidden = !ui0.rows[i]; btn.setAttribute("aria-expanded", String(!!ui0.rows[i])); };
+    btn.addEventListener("click", (ev) => { ev.stopPropagation(); toggle(); });
+    trs.push(h("tr", { class: "thrrow", "data-kind": "threshold-row", "data-key": key, onclick: toggle }, h("td", { text: e.name || key, title: key }), h("td", { class: "mono", text: thrValue(e) }),
+      h("td", {}, st_chip(e.basis, e.basis, e.basis + ": " + e.basis_source)), h("td", {}, st_chip(user ? "user" : "default", user ? "your value" : "default", originText(e.origin))), h("td", {}, btn)), detail);
+  });
+  body.append(h("p", { class: "small muted", text: "What each number rests on: guess = picked by us, reported = taken from a source named here (not re-checked), observed = measured on data in hand, calibrated = tuned on clips marked good or bad. Default = read from a shipped file; your value = set by you. Click a row for its source." }),
+    h("table", { class: "rtab thrtab" }, h("thead", {}, h("tr", {}, ["Threshold", "Value", "Basis", "Origin", ""].map((x) => h("th", { text: x })))), h("tbody", {}, trs)),
+    foot.length ? h("p", { class: "small muted", "data-kind": "threshold-footer", text: "Defaults are read from " + foot.map((o) => originText(o).replace(/^shipped default: /, "")).join("; ") + (foot.length > 1 ? ". A row's detail names its file." : ".") }) : null);
+  const head = h("button", { class: "thrhead", "aria-expanded": String(ui0.open), "aria-controls": "thr-body", "data-kind": "thresholds-toggle" }, h("span", { class: "thrcaret", "aria-hidden": "true", text: ui0.open ? "\u25BE " : "\u25B8 " }), "Thresholds used (" + ents.length + ")");
+  head.addEventListener("click", () => { ui0.open = !ui0.open; body.hidden = !ui0.open; head.setAttribute("aria-expanded", String(ui0.open)); head.querySelector(".thrcaret").textContent = ui0.open ? "\u25BE " : "\u25B8 "; });
+  return h("div", { class: "wcard", "data-kind": "thresholds-card" }, h("h3", {}, head), body);
 }
 // The shown physics runs against the reader's hard limit on the hand gap (the one metric with a per-frame series): [{tl, name, f}], f = limitFacts (null: no limit set).
 const physicsTargets = (ty) => shownTiles(vw()).filter((tl) => isPhysicsTile(tl) && physicsOf(tl) && typeById(tl.type) === ty).map((tl) => ({ tl, name: tileRun(tl) || candName(tl.method) + " physics", f: limitFacts(tl) }));

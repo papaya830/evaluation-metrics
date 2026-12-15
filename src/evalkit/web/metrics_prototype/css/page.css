@@ -133,3 +133,8 @@ dialog { background: var(--card); color: var(--fg); border: 1px solid var(--bord
 .mk svg { position: absolute; left: 50%; top: 0; width: 12px; height: 14px; margin-left: -6px; overflow: visible; pointer-events: none; }  /* the shape may be wider than its hit area */
 .mk:hover { outline: 1px solid var(--fg); }
 .strip .failtick { cursor: pointer; }
+
+/* Results: the compact "Thresholds used" card */
+.thrhead { all: unset; cursor: pointer; font: inherit; font-weight: 700; } .thrhead:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.thrrow { cursor: pointer; } .thrrow:hover td { background: var(--panel); } .thrdetail td { padding: 2px 8px 8px 12px; border-top: 0; }
+.thrinfo { padding: 0 7px; border-radius: 50%; font-style: italic; }
